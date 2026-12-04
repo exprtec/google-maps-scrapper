@@ -1,6 +1,6 @@
 ---
 name: gmbscraper
-description: Google Maps / Google Business Profile scraping via the `gmbscraper` package. Use when writing or reviewing code that searches Google Maps for places, scrapes a place's details, matches a known business/outlet against scraped candidates, or scrapes Google Maps reviews — in this repo or any project that depends on `gmbscraper` (e.g. reviewMonster, automation) — and when modifying gmbscraper's own scraper, matching, parsing, or review internals.
+description: Google Maps / Google Business Profile scraping via the `gmbscraper` package. Use when writing or reviewing code that searches Google Maps for places, scrapes a place's details, or scrapes Google Maps reviews — in this repo or any project that depends on `gmbscraper` (e.g. reviewMonster, automation) — and when modifying gmbscraper's own scraper, parsing, or review internals.
 ---
 
 # gmbscraper
@@ -12,10 +12,10 @@ Playwright-based scraper for Google Maps / Google Business Profile data. No offi
 * Not on PyPI yet. Add it as a path (or git) dependency; see [Installing In A Consuming Project](#installing-in-a-consuming-project) below.
 * Everything flows through one object: `with google_maps_browser() as scraper:` yields a `GoogleMapsScraper`. Open one per thread if you fan out — see [Parallel Fan-out](references/parallel-fanout.md).
 * Search: `scraper.search_places_adaptive(query, latitude=.., longitude=..)` → `list[MapsSearchLink]`. Handles Google's ~120-results-per-query cap by splitting the map viewport automatically; safe to use even when you don't expect a saturated result set. Pass the location's coordinates and zoom (from `scraper.locate("Amberley, NZ")` → `MapsView`, or zoom 12 by default): splitting then stays within that area instead of the (often region-wide) view Google picked for the seed query.
-* Place detail: `scraper.scrape_place(url, fallback_name=.., rank=..)` → `PlaceProfile`. Never raises — a selector miss just leaves that field blank, so check for empty strings, not exceptions.
-* Identity matching: `scraper.search_and_match(outlet, business)` → `PlaceProfile | None`, scored by phone/domain/name confidence. See [Matching](references/matching.md) before hand-rolling any similarity check.
+* Place detail: `scraper.scrape_place(url, fallback_name=..)` → `PlaceProfile`. Never raises — a selector miss just leaves that field blank, so check for empty strings, not exceptions.
+* Top results for a query: `scraper.search(query, limit=5)` → `list[MapsSearchLink]`. Deciding which result is a given business is the caller's job.
 * Reviews: `scraper.scrape_reviews(maps_url)` → `list[MapsReview]`. Unlimited by default (`max_reviews=None`) — this is the one call that raises: `GoogleReviewsUnavailableError` when there's no reviews UI to open at all (blocked/limited view, or truly zero reviews); the limited view raises the `GoogleLimitedViewError` subclass. Pass `known_ids=` (resolved external ids you already store) on re-syncs: scrolling stops at the first known review.
-* Pass `locale=` to `google_maps_browser` matching the business's country (`"en-AU"`, `"en-NZ"`, ...) — it changes the address/phone formatting Google renders, which downstream parsing assumes.
+* Pass `locale=` to `google_maps_browser` matching the business's country (`"en-AU"`, `"en-NZ"`, ...) — it changes the address/phone formatting Google renders.
 * Every browser launch gets a random desktop Chrome user agent; pass `user_agent=` to `google_maps_browser` to pin one.
 * Long-running jobs should pass `stall_timeout=` (seconds) to `google_maps_browser`: a call that stops making progress gets its browser killed and raises `BrowserStalledError`, and the next call relaunches the browser.
 * Pages skip map tiles, photos and fonts (and the launched browser skips images), which halves Chromium's CPU. Don't scrape anything that needs them rendered.
@@ -35,24 +35,6 @@ with google_maps_browser(locale="en-AU") as scraper:
 ```
 
 `MapsSearchLink` has `maps_url`, `fallback_name`, and `search_rank` (`None` for links found via viewport-splitting rather than the original query). Dedup on `maps_url` — adaptive search can revisit the same place across overlapping quadrants.
-
-## Matching A Known Business
-
-Use this instead of writing your own name-similarity check — a plain fuzzy-name match produces false positives across chains and franchises. `search_and_match` needs at least one strong identity signal (phone, website, or an exact name) to return anything:
-
-```python
-from gmbscraper import BusinessIdentity, OutletIdentity, google_maps_browser
-
-with google_maps_browser() as scraper:
-    place = scraper.search_and_match(
-        OutletIdentity(name="Acme Plumbing", phone="0400 000 000", address="1 Main St, Sydney"),
-        BusinessIdentity(name="Acme Plumbing Pty Ltd", website="acmeplumbing.com.au"),
-    )
-    if place is not None:
-        print(place.match_reason)  # e.g. "phone_and_domain_match"
-```
-
-`place is None` means no candidate cleared the confidence bar — treat it as "no match," not as an error. Full tier breakdown and the standalone matching functions (for scoring your own candidate lists) are in [Matching](references/matching.md).
 
 ## Scraping Reviews
 
@@ -90,5 +72,3 @@ If your project also needs Playwright's browser binary (it almost certainly does
 ## Limits
 
 * No retry/backoff and no proxy rotation. Google will eventually throttle a browser that scrapes hard enough from one IP; `is_limited_maps_view`-style detection exists only inside review scraping (surfaced as `GoogleReviewsUnavailableError`), not on the search/place-detail path — a throttled search silently returns thin/empty results rather than raising. If you need resilience against sustained blocking at scale, that's a paid API's job (Outscraper, SerpApi), not this package's.
-* Name/phone/domain normalization (`normalize_name`, `normalize_phone`, `normalize_domain`) is AU/NZ-tuned: it strips `pty`/`ltd`, AU/NZ multi-part TLD suffixes (`com.au`, `co.nz`, ...), and converts phone numbers to a local-format suffix assuming AU-style `+61` numbers. Matching businesses outside AU/NZ will work but with weaker name normalization.
-* `match_place` mutates the `PlaceProfile` it's given (sets `.match_reason`) rather than returning a copy — don't reuse the same `PlaceProfile` instance across multiple `match_place` calls against different identities, or the reason from an earlier failed match can leak into a later check.

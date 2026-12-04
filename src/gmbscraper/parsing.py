@@ -26,56 +26,6 @@ RELATIVE_DATE_UNIT_DAYS = {
     "month": 30,
     "year": 365,
 }
-COMMON_MULTI_PART_SUFFIXES = {
-    "asn.au",
-    "com.au",
-    "edu.au",
-    "gov.au",
-    "id.au",
-    "net.au",
-    "org.au",
-    "ac.nz",
-    "co.nz",
-    "geek.nz",
-    "gen.nz",
-    "govt.nz",
-    "net.nz",
-    "org.nz",
-    "school.nz",
-}
-LEGAL_NAME_TOKENS = {"pty", "ltd", "limited", "inc", "incorporated"}
-NAME_STOP_WORDS = LEGAL_NAME_TOKENS | {
-    "a",
-    "an",
-    "and",
-    "at",
-    "au",
-    "australia",
-    "australian",
-    "care",
-    "centre",
-    "center",
-    "clinic",
-    "co",
-    "community",
-    "company",
-    "for",
-    "group",
-    "health",
-    "healthcare",
-    "home",
-    "living",
-    "nz",
-    "of",
-    "plc",
-    "provider",
-    "providers",
-    "service",
-    "services",
-    "support",
-    "supports",
-    "the",
-}
 GENERIC_SEARCH_HEADINGS = frozenset({"results", "search results"})
 
 
@@ -150,50 +100,6 @@ def read_review_count_from_page_source(html: str) -> int | None:
     return int(matches[0])
 
 
-def normalize_phone(value: Any) -> str:
-    """Normalize to a comparable local-number suffix (AU/NZ-style leading 0)."""
-    digits = re.sub(r"\D+", "", str(value or ""))
-    if digits.startswith("0011"):
-        digits = digits[4:]
-    if digits.startswith("61") and len(digits) >= 10:
-        digits = "0" + digits[2:]
-    if len(digits) == 9:
-        digits = "0" + digits
-    return digits[-9:] if len(digits) >= 9 else digits
-
-
-def normalize_domain(value: Any) -> str:
-    """Reduce a URL to its comparable registrable domain (unwraps Google redirects)."""
-    raw = normalize_text(value).lower()
-    if not raw:
-        return ""
-    if not re.match(r"^[a-z][a-z0-9+.-]*://", raw):
-        raw = f"https://{raw}"
-    parsed = urlparse(raw)
-    if parsed.hostname and "google." in parsed.hostname and parsed.path == "/url":
-        query = parse_qs(parsed.query)
-        for key in ("q", "url"):
-            if query.get(key):
-                return normalize_domain(query[key][0])
-    host = (parsed.hostname or "").removeprefix("www.").rstrip(".")
-    parts = [part for part in host.split(".") if part]
-    if len(parts) <= 2:
-        return host
-    suffix2 = ".".join(parts[-2:])
-    suffix3 = ".".join(parts[-3:])
-    return suffix3 if suffix2 in COMMON_MULTI_PART_SUFFIXES else ".".join(parts[-2:])
-
-
-def normalize_name(value: Any) -> str:
-    """Strip legal suffixes and generic industry words so names compare on the memorable part."""
-    tokens = [
-        token
-        for token in re.findall(r"[a-z0-9]+", normalize_text(value).lower().replace("&", " and "))
-        if token not in NAME_STOP_WORDS
-    ]
-    return " ".join(tokens)
-
-
 def extract_place_id(url: str) -> str:
     cid_match = CID_PATTERN.search(url or "")
     if cid_match:
@@ -214,6 +120,17 @@ def extract_place_name_from_url(url: str) -> str:
     if not match:
         return ""
     return normalize_text(unquote(match.group(1).replace("+", " ")))
+
+
+def unwrap_google_redirect(url: str) -> str:
+    """The target of a google.com/url?q=... link; any other URL unchanged."""
+    parsed = urlparse(url)
+    if parsed.hostname and "google." in parsed.hostname and parsed.path == "/url":
+        query = parse_qs(parsed.query)
+        for key in ("q", "url"):
+            if query.get(key):
+                return query[key][0]
+    return url
 
 
 def is_generic_search_heading(value: str) -> bool:
