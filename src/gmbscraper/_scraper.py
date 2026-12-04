@@ -72,11 +72,23 @@ class GoogleMapsScraper:
         with self._step():
             return collect_place_links(page, limit)
 
-    def scrape_place(
-        self, place_url: str, *, fallback_name: str = "", rank: int = 1
-    ) -> PlaceProfile:
+    def search(self, query: str, *, limit: int) -> list[MapsSearchLink]:
+        """The first `limit` results Google Maps lists for the query, in its order."""
         with self._step():
-            return scrape_place(self.context, place_url, fallback_name=fallback_name, rank=rank)
+            page = open_page(self.context)
+            try:
+                open_search(page, query)
+                links = collect_place_links(page, limit)
+            finally:
+                page.close()
+        return [
+            MapsSearchLink(maps_url=url, fallback_name=name, search_rank=rank)
+            for rank, (url, name) in enumerate(links, start=1)
+        ]
+
+    def scrape_place(self, place_url: str, *, fallback_name: str = "") -> PlaceProfile:
+        with self._step():
+            return scrape_place(self.context, place_url, fallback_name=fallback_name)
 
     def search_places_adaptive(
         self,

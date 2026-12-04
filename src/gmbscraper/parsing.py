@@ -4,7 +4,7 @@ import re
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
-from urllib.parse import unquote
+from urllib.parse import parse_qs, unquote, urlparse
 
 CID_PATTERN = re.compile(r"[?&]cid=([0-9]+)")
 PLACE_ID_PATTERN = re.compile(r"(0x[a-fA-F0-9]+:0x[a-fA-F0-9]+)")
@@ -120,6 +120,17 @@ def extract_place_name_from_url(url: str) -> str:
     if not match:
         return ""
     return normalize_text(unquote(match.group(1).replace("+", " ")))
+
+
+def unwrap_google_redirect(url: str) -> str:
+    """The target of a google.com/url?q=... link; any other URL unchanged."""
+    parsed = urlparse(url)
+    if parsed.hostname and "google." in parsed.hostname and parsed.path == "/url":
+        query = parse_qs(parsed.query)
+        for key in ("q", "url"):
+            if query.get(key):
+                return query[key][0]
+    return url
 
 
 def is_generic_search_heading(value: str) -> bool:

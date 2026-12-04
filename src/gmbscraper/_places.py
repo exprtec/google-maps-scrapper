@@ -21,6 +21,7 @@ from gmbscraper.parsing import (
     is_generic_search_heading,
     normalize_text,
     parse_decimal,
+    unwrap_google_redirect,
 )
 
 UNLIMITED_SEARCH_SCROLL_LIMIT = 1000
@@ -143,11 +144,9 @@ def scrape_place(
     place_url: str,
     *,
     fallback_name: str = "",
-    rank: int = 1,
 ) -> PlaceProfile:
     page = open_page(context)
     place = PlaceProfile(
-        rank=rank,
         name=normalize_text(fallback_name),
         maps_url=place_url,
         place_id=extract_place_id(place_url),
@@ -177,10 +176,8 @@ def scrape_place(
                 "button[data-item-id^='phone:tel:']",
             ),
         )
-        place.website = first_attr(
-            page,
-            ("a[data-item-id='authority']", "a[aria-label*='Website']"),
-            "href",
+        place.website = unwrap_google_redirect(
+            first_attr(page, ("a[data-item-id='authority']", "a[aria-label*='Website']"), "href")
         )
         place.rating = parse_decimal(
             first_text(

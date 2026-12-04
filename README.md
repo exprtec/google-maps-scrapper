@@ -2,7 +2,6 @@
 
 A typed, importable Playwright scraper for Google Maps / Google Business Profile data:
 place search, place details, review scraping, and parallel fan-out helpers.
-It reads Google Maps; deciding which place is a given business is the caller's job.
 
 - Search Google Maps and scrape place details (name, category, address, phone,
   website, rating, review count) without the official (paid, rate-limited)
@@ -41,13 +40,8 @@ with google_maps_browser() as maps:
     place = maps.scrape_place(links[0].maps_url, fallback_name=links[0].fallback_name)
     print(place.name, place.rating, place.review_count)
 
-    # The top results for a query, to check against your own records
-    page = maps.new_page()
-    try:
-        maps.open_search(page, "Acme Plumbing 1 Main St, Sydney")
-        candidates = maps.collect_place_links(page, 5)
-    finally:
-        page.close()
+    # The first five results for a query
+    candidates = maps.search("Acme Plumbing 1 Main St, Sydney", limit=5)
 
     # Scrape reviews; on a re-sync, pass the ids you already store to stop
     # scrolling at the first known review

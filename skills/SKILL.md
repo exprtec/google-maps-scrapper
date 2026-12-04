@@ -12,10 +12,10 @@ Playwright-based scraper for Google Maps / Google Business Profile data. No offi
 * Not on PyPI yet. Add it as a path (or git) dependency; see [Installing In A Consuming Project](#installing-in-a-consuming-project) below.
 * Everything flows through one object: `with google_maps_browser() as scraper:` yields a `GoogleMapsScraper`. Open one per thread if you fan out — see [Parallel Fan-out](references/parallel-fanout.md).
 * Search: `scraper.search_places_adaptive(query, latitude=.., longitude=..)` → `list[MapsSearchLink]`. Handles Google's ~120-results-per-query cap by splitting the map viewport automatically; safe to use even when you don't expect a saturated result set. Pass the location's coordinates and zoom (from `scraper.locate("Amberley, NZ")` → `MapsView`, or zoom 12 by default): splitting then stays within that area instead of the (often region-wide) view Google picked for the seed query.
-* Place detail: `scraper.scrape_place(url, fallback_name=.., rank=..)` → `PlaceProfile`. Never raises — a selector miss just leaves that field blank, so check for empty strings, not exceptions.
-* No matching: whether a place is a given business depends on the caller's records and rules, so it stays in the caller. Search, scrape the candidates, and decide there; see [Finding A Known Business](#finding-a-known-business).
+* Place detail: `scraper.scrape_place(url, fallback_name=..)` → `PlaceProfile`. Never raises — a selector miss just leaves that field blank, so check for empty strings, not exceptions.
+* Top results for a query: `scraper.search(query, limit=5)` → `list[MapsSearchLink]`. Deciding which result is a given business is the caller's job.
 * Reviews: `scraper.scrape_reviews(maps_url)` → `list[MapsReview]`. Unlimited by default (`max_reviews=None`) — this is the one call that raises: `GoogleReviewsUnavailableError` when there's no reviews UI to open at all (blocked/limited view, or truly zero reviews); the limited view raises the `GoogleLimitedViewError` subclass. Pass `known_ids=` (resolved external ids you already store) on re-syncs: scrolling stops at the first known review.
-* Pass `locale=` to `google_maps_browser` matching the business's country (`"en-AU"`, `"en-NZ"`, ...) — it changes the address/phone formatting Google renders, which downstream parsing assumes.
+* Pass `locale=` to `google_maps_browser` matching the business's country (`"en-AU"`, `"en-NZ"`, ...) — it changes the address/phone formatting Google renders.
 * Every browser launch gets a random desktop Chrome user agent; pass `user_agent=` to `google_maps_browser` to pin one.
 * Long-running jobs should pass `stall_timeout=` (seconds) to `google_maps_browser`: a call that stops making progress gets its browser killed and raises `BrowserStalledError`, and the next call relaunches the browser.
 * Pages skip map tiles, photos and fonts (and the launched browser skips images), which halves Chromium's CPU. Don't scrape anything that needs them rendered.
@@ -35,27 +35,6 @@ with google_maps_browser(locale="en-AU") as scraper:
 ```
 
 `MapsSearchLink` has `maps_url`, `fallback_name`, and `search_rank` (`None` for links found via viewport-splitting rather than the original query). Dedup on `maps_url` — adaptive search can revisit the same place across overlapping quadrants.
-
-## Finding A Known Business
-
-gmbscraper returns what Google shows; your code decides which result, if any, is the business. Search near its address, then scrape the top few candidates and check each against your records:
-
-```python
-from gmbscraper import google_maps_browser
-
-with google_maps_browser() as scraper:
-    page = scraper.new_page()
-    try:
-        scraper.open_search(page, "Acme Plumbing 1 Main St, Sydney")
-        links = scraper.collect_place_links(page, 5)
-    finally:
-        page.close()
-    for rank, (url, fallback_name) in enumerate(links, start=1):
-        place = scraper.scrape_place(url, fallback_name=fallback_name, rank=rank)
-        ...  # compare place.phone / place.website / place.name with your own records
-```
-
-Match on values from your own records only. A phone or website copied in from an earlier Google match proves nothing about who owns the business.
 
 ## Scraping Reviews
 

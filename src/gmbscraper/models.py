@@ -9,7 +9,6 @@ from decimal import Decimal
 class PlaceProfile:
     """Everything scraped off a single Google Maps place page."""
 
-    rank: int = 1
     name: str = ""
     category: str = ""
     address: str = ""
