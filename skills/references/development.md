@@ -17,7 +17,7 @@ uv run ruff check .
 uv run ruff format --check .
 ```
 
-The test suite covers `parsing.py`, `_matching.py`, and `_parallel.py` only — everything that touches a real `Page`/`BrowserContext` (`_page.py`, `_places.py`, `_adaptive_search.py`, `_reviews.py`, `_scraper.py`) has no automated coverage and is verified by running it against live Google Maps. Keep new logic in the parsing/matching/parallel modules pure and unit-testable where possible; push anything that must touch a `page` object into the browser-facing modules, which stay manually verified.
+The test suite covers `parsing.py` and `_parallel.py` only — everything that touches a real `Page`/`BrowserContext` (`_page.py`, `_places.py`, `_adaptive_search.py`, `_reviews.py`, `_scraper.py`) has no automated coverage and is verified by running it against live Google Maps. Keep new logic in the parsing/parallel modules pure and unit-testable where possible; push anything that must touch a `page` object into the browser-facing modules, which stay manually verified.
 
 ## Versioning
 

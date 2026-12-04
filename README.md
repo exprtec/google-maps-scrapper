@@ -1,8 +1,8 @@
 # gmbscraper
 
 A typed, importable Playwright scraper for Google Maps / Google Business Profile data:
-place search, place details, identity-based matching, review scraping, and
-parallel fan-out helpers.
+place search, place details, review scraping, and parallel fan-out helpers.
+It reads Google Maps; deciding which place is a given business is the caller's job.
 
 - Search Google Maps and scrape place details (name, category, address, phone,
   website, rating, review count) without the official (paid, rate-limited)
@@ -10,9 +10,6 @@ parallel fan-out helpers.
 - Adaptive quadrant search that recursively splits the map viewport to pull
   results beyond Google's ~120-per-query cap, while a split keeps finding new
   places.
-- Confidence-tiered identity matching (`phone_and_domain_match` >
-  `phone_match` > `domain_match` > `exact_name_match`) for matching a known
-  business/outlet against scraped candidates.
 - Review scraping with owner-response filtering, "see more" text expansion,
   and multilingual review-tab detection.
 - Thread-based fan-out helpers (`chunk_items`, `run_chunked`) for running
@@ -21,7 +18,7 @@ parallel fan-out helpers.
 > **Status:** pre-1.0 (`0.x`). Extracted from duplicated scraping code across
 > several internal projects; the API may still move before `1.0.0`.
 
-Using this from another project (agent or human)? Read [`skills/SKILL.md`](skills/SKILL.md) first — it covers the API surface, matching semantics, parallel fan-out, and how to add this as a dependency before PyPI publication.
+Using this from another project (agent or human)? Read [`skills/SKILL.md`](skills/SKILL.md) first — it covers the API surface, parallel fan-out, and how to add this as a dependency before PyPI publication.
 
 ## Install
 
@@ -34,7 +31,7 @@ uv run playwright install --with-deps chromium
 ## Quickstart
 
 ```python
-from gmbscraper import BusinessIdentity, OutletIdentity, google_maps_browser
+from gmbscraper import google_maps_browser
 
 with google_maps_browser() as maps:
     # Search + adaptive pagination
@@ -44,13 +41,13 @@ with google_maps_browser() as maps:
     place = maps.scrape_place(links[0].maps_url, fallback_name=links[0].fallback_name)
     print(place.name, place.rating, place.review_count)
 
-    # Find the Google Business Profile for a known business
-    match = maps.search_and_match(
-        OutletIdentity(name="Acme Plumbing", phone="0400 000 000", address="1 Main St, Sydney"),
-        BusinessIdentity(name="Acme Plumbing Pty Ltd", website="acmeplumbing.com.au"),
-    )
-    if match:
-        print(match.match_reason, match.place_id)
+    # The top results for a query, to check against your own records
+    page = maps.new_page()
+    try:
+        maps.open_search(page, "Acme Plumbing 1 Main St, Sydney")
+        candidates = maps.collect_place_links(page, 5)
+    finally:
+        page.close()
 
     # Scrape reviews; on a re-sync, pass the ids you already store to stop
     # scrolling at the first known review

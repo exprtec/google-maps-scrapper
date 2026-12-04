@@ -21,7 +21,6 @@ class PlaceProfile:
     place_id: str = ""
     lat: Decimal | None = None
     lng: Decimal | None = None
-    match_reason: str | None = None
 
 
 @dataclass
@@ -38,23 +37,6 @@ class MapsReview:
             return self.external_id
         raw = f"{self.username}|{self.date_text}|{self.text[:120]}"
         return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:32]
-
-
-@dataclass
-class BusinessIdentity:
-    """The business as known from your own records (e.g. a lead or provider)."""
-
-    name: str
-    website: str | None = None
-
-
-@dataclass
-class OutletIdentity:
-    """A specific outlet/location of the business, used to disambiguate matches."""
-
-    name: str
-    phone: str | None = None
-    address: str | None = None
 
 
 @dataclass(frozen=True)

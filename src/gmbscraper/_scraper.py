@@ -18,17 +18,9 @@ from gmbscraper._places import (
     open_search,
     open_search_at,
     scrape_place,
-    search_and_match_place,
 )
 from gmbscraper._reviews import scrape_reviews_on_page
-from gmbscraper.models import (
-    BusinessIdentity,
-    MapsReview,
-    MapsSearchLink,
-    MapsView,
-    OutletIdentity,
-    PlaceProfile,
-)
+from gmbscraper.models import MapsReview, MapsSearchLink, MapsView, PlaceProfile
 
 STEALTH_ARGS = ("--disable-blink-features=AutomationControlled",)
 # Skips decoding images, including inline ones that URL blocking can't catch.
@@ -85,23 +77,6 @@ class GoogleMapsScraper:
     ) -> PlaceProfile:
         with self._step():
             return scrape_place(self.context, place_url, fallback_name=fallback_name, rank=rank)
-
-    def search_and_match(
-        self,
-        outlet: OutletIdentity,
-        business: BusinessIdentity,
-        *,
-        max_candidates: int = 5,
-        delay_range: tuple[float, float] = (0.8, 1.6),
-    ) -> PlaceProfile | None:
-        with self._step():
-            return search_and_match_place(
-                self.context,
-                outlet,
-                business,
-                max_candidates=max_candidates,
-                delay_range=delay_range,
-            )
 
     def search_places_adaptive(
         self,

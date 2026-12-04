@@ -7,9 +7,6 @@ from gmbscraper.parsing import (
     extract_place_id,
     extract_place_name_from_url,
     is_generic_search_heading,
-    normalize_domain,
-    normalize_name,
-    normalize_phone,
     normalize_text,
     parse_decimal,
     parse_int,
@@ -70,27 +67,6 @@ def test_extract_place_name_from_url() -> None:
         == "Acme Plumbing"
     )
     assert extract_place_name_from_url("https://www.google.com/maps/search/x") == ""
-
-
-def test_normalize_phone_au_variants_converge() -> None:
-    local = normalize_phone("0400 123 456")
-    international = normalize_phone("+61 400 123 456")
-    zero_zero_prefixed = normalize_phone("0011 61 400 123 456")
-    assert local == international == zero_zero_prefixed
-
-
-def test_normalize_domain_strips_www_and_unwraps_google_redirect() -> None:
-    assert normalize_domain("https://www.acme.com.au/contact") == "acme.com.au"
-    assert normalize_domain("acme.co.nz") == "acme.co.nz"
-    assert normalize_domain("sub.acme.com") == "acme.com"
-    assert (
-        normalize_domain("https://www.google.com/url?q=https://acme.com.au&sa=D") == "acme.com.au"
-    )
-
-
-def test_normalize_name_strips_legal_and_stop_words() -> None:
-    assert normalize_name("Acme Plumbing & Gas Pty Ltd") == "acme plumbing gas"
-    assert normalize_name("The Acme Group") == "acme"
 
 
 def test_is_generic_search_heading() -> None:

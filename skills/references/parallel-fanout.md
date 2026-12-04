@@ -14,7 +14,7 @@ def worker(chunk: list[MyItem], worker_id: int) -> MyStats:
     stats = MyStats()
     with google_maps_browser() as scraper:  # one browser per worker thread
         for item in chunk:
-            ...  # scraper.scrape_place(...) / .search_and_match(...) / .scrape_reviews(...)
+            ...  # scraper.scrape_place(...) / .scrape_reviews(...)
     return stats
 
 

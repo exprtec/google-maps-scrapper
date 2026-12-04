@@ -1,12 +1,9 @@
 from __future__ import annotations
 
 import contextlib
-import random
-import time
 from typing import Any
 from urllib.parse import quote_plus
 
-from gmbscraper._matching import is_definitive_match, match_place, pick_best_match
 from gmbscraper._page import (
     accept_consent,
     first_attr,
@@ -17,7 +14,7 @@ from gmbscraper._page import (
     scroll_search_results,
     wait_for_content,
 )
-from gmbscraper.models import BusinessIdentity, OutletIdentity, PlaceProfile
+from gmbscraper.models import PlaceProfile
 from gmbscraper.parsing import (
     extract_lat_lng,
     extract_place_id,
@@ -201,31 +198,3 @@ def scrape_place(
     finally:
         page.close()
     return place
-
-
-def search_and_match_place(
-    context: Any,
-    outlet: OutletIdentity,
-    business: BusinessIdentity,
-    *,
-    max_candidates: int,
-    delay_range: tuple[float, float] = (0.8, 1.6),
-) -> PlaceProfile | None:
-    query = f"{business.name} {outlet.address or ''}".strip()
-    page = open_page(context)
-    try:
-        open_search(page, query)
-        links = collect_place_links(page, max_candidates)
-    finally:
-        page.close()
-
-    matches: list[PlaceProfile] = []
-    for rank, (place_url, fallback_name) in enumerate(links, start=1):
-        place = scrape_place(context, place_url, fallback_name=fallback_name, rank=rank)
-        matched = match_place(place, outlet, business)
-        if matched is not None:
-            if is_definitive_match(matched):
-                return matched
-            matches.append(matched)
-        time.sleep(random.uniform(*delay_range))
-    return pick_best_match(matches)
