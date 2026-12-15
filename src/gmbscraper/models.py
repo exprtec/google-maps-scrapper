@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass
+from datetime import datetime
 from decimal import Decimal
 
 
@@ -30,6 +31,7 @@ class MapsReview:
     text: str
     date_text: str = ""
     date: str = ""
+    published_at: datetime | None = None
 
     def resolved_external_id(self) -> str:
         if self.external_id:

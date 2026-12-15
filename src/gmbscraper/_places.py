@@ -9,7 +9,7 @@ from gmbscraper._page import (
     first_attr,
     first_text,
     open_page,
-    read_aggregate_review_count,
+    read_rating,
     resolve_maps_place_url,
     scroll_search_results,
     wait_for_content,
@@ -20,7 +20,6 @@ from gmbscraper.parsing import (
     extract_place_id,
     is_generic_search_heading,
     normalize_text,
-    parse_decimal,
     unwrap_google_redirect,
 )
 
@@ -179,13 +178,7 @@ def scrape_place(
         place.website = unwrap_google_redirect(
             first_attr(page, ("a[data-item-id='authority']", "a[aria-label*='Website']"), "href")
         )
-        place.rating = parse_decimal(
-            first_text(
-                page,
-                ("div.F7nice span[aria-hidden='true']", "span[aria-label*='stars']"),
-            )
-        )
-        place.review_count = read_aggregate_review_count(page)
+        place.rating, place.review_count = read_rating(page)
         place.maps_url = maps_url
         place.place_id = place.place_id or extract_place_id(maps_url)
         place.lat = lat
