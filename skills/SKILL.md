@@ -5,21 +5,22 @@ description: Google Maps / Google Business Profile scraping via the `gmbscraper`
 
 # gmbscraper
 
-Playwright-based scraper for Google Maps / Google Business Profile data. No official API key, no Places API quota — it drives a real (stealth-configured) Chromium browser against maps.google.com.
+Client and scraper for Google Maps / Google Business Profile data. No official API key, no Places API quota. Search and reviews go over plain HTTP; area search and place pages drive a real (stealth-configured) Chromium browser.
 
 ## Quick Reference
 
 * Not on PyPI yet. Add it as a path (or git) dependency; see [Installing In A Consuming Project](#installing-in-a-consuming-project) below.
-* Everything flows through one object: `with google_maps_browser() as scraper:` yields a `GoogleMapsScraper`. Open one per thread if you fan out — see [Parallel Fan-out](references/parallel-fanout.md).
+* Two entry points. `with google_maps_client() as maps:` yields a `GoogleMapsClient` (plain HTTP, one shared across threads) for search and reviews. `with google_maps_browser() as scraper:` yields a `GoogleMapsScraper` (Chromium, one per thread, see [Parallel Fan-out](references/parallel-fanout.md)) for area search, geocoding and place pages.
 * Search: `scraper.search_places_adaptive(query, latitude=.., longitude=..)` → `list[MapsSearchLink]`. Handles Google's ~120-results-per-query cap by splitting the map viewport automatically; safe to use even when you don't expect a saturated result set. Pass the location's coordinates and zoom (from `scraper.locate("Amberley, NZ")` → `MapsView`, or zoom 12 by default): splitting then stays within that area instead of the (often region-wide) view Google picked for the seed query.
 * Place detail: `scraper.scrape_place(url, fallback_name=..)` → `PlaceProfile`. Never raises — a selector miss just leaves that field blank, so check for empty strings, not exceptions.
-* Top results for a query: `scraper.search(query, limit=5)` → `list[MapsSearchLink]`. Deciding which result is a given business is the caller's job.
-* Reviews: `scraper.scrape_reviews(maps_url)` → `list[MapsReview]`. Unlimited by default (`max_reviews=None`) — this is the one call that raises: `GoogleReviewsUnavailableError` when there's no reviews UI to open at all (blocked/limited view, or truly zero reviews); the limited view raises the `GoogleLimitedViewError` subclass. Pass `known_ids=` (resolved external ids you already store) on re-syncs: scrolling stops at the first known review.
+* Top results for a query: `maps.search(query, limit=5)` → `list[PlaceProfile]` with every detail filled, at most 20. Deciding which result is a given business is the caller's job.
+* Reviews: `maps.reviews(maps_url)` → `list[MapsReview]`, newest first, with `published_at`. A place with no reviews returns `[]`. Pass `known_ids=` (external ids you already store) on re-syncs: it returns only the reviews newer than the first known one.
+* `GoogleMapsClient` raises `GoogleMapsBlockedError` when Google throttles the IP and `GoogleMapsFormatError` when Google changed its answer's format; stop the job on either.
 * Pass `locale=` to `google_maps_browser` matching the business's country (`"en-AU"`, `"en-NZ"`, ...) — it changes the address/phone formatting Google renders.
 * Every browser launch gets a random desktop Chrome user agent; pass `user_agent=` to `google_maps_browser` to pin one.
 * Long-running jobs should pass `stall_timeout=` (seconds) to `google_maps_browser`: a call that stops making progress gets its browser killed and raises `BrowserStalledError`, and the next call relaunches the browser.
 * Pages skip map tiles, photos and fonts (and the launched browser skips images), which halves Chromium's CPU. Don't scrape anything that needs them rendered.
-* No retry/backoff/proxy rotation is built in. This is a DOM scraper, not an anti-block service — see [Limits](#limits).
+* No retry/backoff/proxy rotation is built in; `google_maps_client(proxy=...)` takes one proxy URL — see [Limits](#limits).
 * Package development (tests, lint, versioning): see [Development](references/development.md).
 
 ## Search, Then Scrape
@@ -36,21 +37,16 @@ with google_maps_browser(locale="en-AU") as scraper:
 
 `MapsSearchLink` has `maps_url`, `fallback_name`, and `search_rank` (`None` for links found via viewport-splitting rather than the original query). Dedup on `maps_url` — adaptive search can revisit the same place across overlapping quadrants.
 
-## Scraping Reviews
+## Reading Reviews
 
 ```python
-from gmbscraper import GoogleReviewsUnavailableError, google_maps_browser
+from gmbscraper import google_maps_client
 
-with google_maps_browser() as scraper:
-    try:
-        reviews = scraper.scrape_reviews(place.maps_url)
-    except GoogleReviewsUnavailableError:
-        reviews = []
+with google_maps_client() as maps:
+    reviews = maps.reviews(place.maps_url, known_ids=stored_ids)
 ```
 
-Each `MapsReview` has `stars`, `username`, `text`, `date_text` (raw), `date` (resolved ISO string, `""` if unparseable), and `external_id` — call `.resolved_external_id()` instead of reading `.external_id` directly when you need a stable dedup key, since Google omits the id on some cards and the method falls back to a content hash.
-
-Pass `max_reviews=N` to stop early once you have enough; omitting it scrapes everything reachable (bounded by an idle-scroll cutoff, not a hard count).
+Each `MapsReview` has `external_id` (Google's stable review id), `stars`, `username`, `text` and `published_at` (exact, UTC). Pass `max_reviews=N` to stop early.
 
 ## Installing In A Consuming Project
 
@@ -71,4 +67,4 @@ If your project also needs Playwright's browser binary (it almost certainly does
 
 ## Limits
 
-* No retry/backoff and no proxy rotation. Google will eventually throttle a browser that scrapes hard enough from one IP; `is_limited_maps_view`-style detection exists only inside review scraping (surfaced as `GoogleReviewsUnavailableError`), not on the search/place-detail path — a throttled search silently returns thin/empty results rather than raising. If you need resilience against sustained blocking at scale, that's a paid API's job (Outscraper, SerpApi), not this package's.
+* No retry/backoff and no proxy rotation. A throttled `GoogleMapsClient` request raises `GoogleMapsBlockedError`; the browser's search/place-detail path has no such detection, and a throttled browser search silently returns thin/empty results. If you need resilience against sustained blocking at scale, that's a paid API's job (Outscraper, SerpApi), not this package's.

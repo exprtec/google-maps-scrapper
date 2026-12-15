@@ -4,7 +4,7 @@ import os
 import random
 import threading
 import time
-from collections.abc import Callable, Collection, Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
 from typing import Any
 from uuid import uuid4
@@ -19,8 +19,7 @@ from gmbscraper._places import (
     open_search_at,
     scrape_place,
 )
-from gmbscraper._reviews import scrape_reviews_on_page
-from gmbscraper.models import MapsReview, MapsSearchLink, MapsView, PlaceProfile
+from gmbscraper.models import MapsSearchLink, MapsView, PlaceProfile
 
 STEALTH_ARGS = ("--disable-blink-features=AutomationControlled",)
 # Skips decoding images, including inline ones that URL blocking can't catch.
@@ -72,20 +71,6 @@ class GoogleMapsScraper:
         with self._step():
             return collect_place_links(page, limit)
 
-    def search(self, query: str, *, limit: int) -> list[MapsSearchLink]:
-        """The first `limit` results Google Maps lists for the query, in its order."""
-        with self._step():
-            page = open_page(self.context)
-            try:
-                open_search(page, query)
-                links = collect_place_links(page, limit)
-            finally:
-                page.close()
-        return [
-            MapsSearchLink(maps_url=url, fallback_name=name, search_rank=rank)
-            for rank, (url, name) in enumerate(links, start=1)
-        ]
-
     def scrape_place(self, place_url: str, *, fallback_name: str = "") -> PlaceProfile:
         with self._step():
             return scrape_place(self.context, place_url, fallback_name=fallback_name)
@@ -119,18 +104,6 @@ class GoogleMapsScraper:
         """Geocode a place name such as "Amberley, NZ" with Google Maps."""
         with self._step():
             return locate_area(self, query)
-
-    def scrape_reviews(
-        self, maps_url: str, *, max_reviews: int | None = None, known_ids: Collection[str] = ()
-    ) -> list[MapsReview]:
-        with self._step():
-            page = self.new_page()
-            try:
-                return scrape_reviews_on_page(
-                    page, maps_url, max_reviews=max_reviews, known_ids=known_ids
-                )
-            finally:
-                page.close()
 
 
 class _Browser:

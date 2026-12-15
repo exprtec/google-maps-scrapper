@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-import hashlib
 from dataclasses import dataclass
+from datetime import datetime
 from decimal import Decimal
 
 
@@ -22,20 +22,13 @@ class PlaceProfile:
     lng: Decimal | None = None
 
 
-@dataclass
+@dataclass(frozen=True)
 class MapsReview:
     external_id: str
     stars: int
     username: str
     text: str
-    date_text: str = ""
-    date: str = ""
-
-    def resolved_external_id(self) -> str:
-        if self.external_id:
-            return self.external_id
-        raw = f"{self.username}|{self.date_text}|{self.text[:120]}"
-        return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:32]
+    published_at: datetime
 
 
 @dataclass(frozen=True)

@@ -1,0 +1,137 @@
+from __future__ import annotations
+
+import json
+from datetime import UTC, datetime
+from decimal import Decimal
+from urllib.parse import parse_qs, urlparse
+
+import httpx
+import pytest
+
+from gmbscraper import GoogleMapsBlockedError, GoogleMapsClient, GoogleMapsFormatError
+
+FEATURE_ID = "0x6d3b9415de835667:0xbc1d16d2341dea06"
+MAPS_URL = f"https://www.google.com/maps/place/Acme/data=!4m2!3m1!1s{FEATURE_ID}"
+
+
+def place(feature_id: str, name: str) -> list:
+    fields: list = [None] * 179
+    fields[4] = [None] * 7 + [4.9, 22]
+    fields[7] = ["https://acme.example/", "acme.example"]
+    fields[9] = [None, None, -41.33, 173.18]
+    fields[10] = feature_id
+    fields[11] = name
+    fields[13] = ["Auto upholsterer", "Manufacturer"]
+    fields[39] = "44 Beach Road, Richmond 7020, New Zealand"
+    fields[178] = [["+64 3 544 6352"]]
+    return fields
+
+
+def review(review_id: str, published_ms: int) -> list:
+    fields: list = [None] * 28
+    fields[1] = 5
+    fields[2] = ["a year ago", None, str(published_ms)]
+    fields[3] = ["Rebecca"]
+    fields[5] = review_id
+    fields[27] = "Great awning.<br>Thanks &amp; well done"
+    return fields
+
+
+def answer(body: object) -> httpx.Response:
+    return httpx.Response(200, text=")]}'\n" + json.dumps(body))
+
+
+def client(handler) -> GoogleMapsClient:
+    return GoogleMapsClient(httpx.Client(transport=httpx.MockTransport(handler)), language="en")
+
+
+def test_search_reads_a_single_place_answer() -> None:
+    body = [["Acme 44 Beach Road", [[*[None] * 14, place(FEATURE_ID, "Acme")]]]]
+    [found] = client(lambda request: answer(body)).search("Acme 44 Beach Road")
+    assert (found.name, found.category, found.phone) == (
+        "Acme",
+        "Auto upholsterer",
+        "+64 3 544 6352",
+    )
+    assert (found.rating, found.review_count) == (Decimal("4.9"), 22)
+    assert (found.website, found.place_id) == ("https://acme.example/", FEATURE_ID)
+    assert found.address == "44 Beach Road, Richmond 7020, New Zealand"
+    assert (found.lat, found.lng) == (Decimal("-41.33"), Decimal("173.18"))
+    assert FEATURE_ID in found.maps_url
+
+
+def test_search_reads_a_list_answer_in_order_up_to_the_limit() -> None:
+    body: list = [["plumber Taupo", []], *[None] * 64]
+    body[64] = [[None, place(f"0x1:0x{n}", f"Place {n}")] for n in range(4)]
+    found = client(lambda request: answer(body)).search("plumber Taupo", limit=3)
+    assert [p.name for p in found] == ["Place 0", "Place 1", "Place 2"]
+
+
+def test_search_escapes_the_query_inside_its_field_mask() -> None:
+    seen = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.update(parse_qs(urlparse(str(request.url)).query))
+        return answer([["Fix*It Now!", []]])
+
+    assert client(handler).search("Fix*It Now!") == []
+    assert seen["q"] == ["Fix*It Now!"]
+    assert seen["pb"][0].startswith("!1sFix*2AIt Now*21!7i20")
+
+
+def test_reviews_pages_until_a_known_review() -> None:
+    pages = {
+        None: ([review("r1", 1740968132601), review("r2", 1730968132601)], "next"),
+        "next": ([review("r3", 1720968132601), review("r4", 1710968132601)], "after"),
+    }
+    requested = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        token = json.loads(parse_qs(urlparse(str(request.url)).query)["reqpld"][0])[1][9][19]
+        requested.append(token)
+        rows, next_token = pages[token]
+        return answer([None, [*[None] * 10, [None, None, rows, None, None, None, next_token]]])
+
+    reviews = client(handler).reviews(MAPS_URL, known_ids={"r3"})
+    assert [r.external_id for r in reviews] == ["r1", "r2"]
+    assert requested == [None, "next"]
+    first = reviews[0]
+    assert first.text == "Great awning.\nThanks & well done"
+    assert first.published_at == datetime(2025, 3, 3, 2, 15, 32, 601000, tzinfo=UTC)
+
+
+def test_reviews_of_a_place_without_any() -> None:
+    body = [None, [*[None] * 10, [None, None, None, None, None, None, "token"]]]
+    assert client(lambda request: answer(body)).reviews(MAPS_URL) == []
+
+
+def test_reviews_need_a_feature_id() -> None:
+    with pytest.raises(ValueError):
+        client(lambda request: answer([])).reviews("https://maps.google.com/?cid=1")
+
+
+def test_a_refused_request_is_blocked() -> None:
+    with pytest.raises(GoogleMapsBlockedError):
+        client(lambda request: httpx.Response(429)).search("x")
+    sorry = httpx.Response(302, headers={"location": "https://www.google.com/sorry/index"})
+    with pytest.raises(GoogleMapsBlockedError):
+        client(lambda request: sorry).search("x")
+
+
+def test_an_unknown_answer_is_a_format_change() -> None:
+    with pytest.raises(GoogleMapsFormatError):
+        client(lambda request: httpx.Response(200, text="<html>")).search("x")
+    with pytest.raises(GoogleMapsFormatError):
+        client(lambda request: answer([None])).search("x")
+    with pytest.raises(GoogleMapsFormatError):
+        client(lambda request: answer([None, []])).reviews(MAPS_URL)
+    row = review("r1", 1740968132601)
+    row[5] = None
+    page = [None, [*[None] * 10, [None, None, [row]]]]
+    with pytest.raises(GoogleMapsFormatError):
+        client(lambda request: answer(page)).reviews(MAPS_URL)
+
+
+def test_search_limit_is_one_page() -> None:
+    with pytest.raises(ValueError):
+        client(lambda request: answer([])).search("x", limit=21)
