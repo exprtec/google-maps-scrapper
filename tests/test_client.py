@@ -42,7 +42,23 @@ def answer(body: object) -> httpx.Response:
 
 
 def client(handler) -> GoogleMapsClient:
-    return GoogleMapsClient(httpx.Client(transport=httpx.MockTransport(handler)), language="en")
+    return GoogleMapsClient(
+        httpx.Client(transport=httpx.MockTransport(handler)), language="en", retry_delay=0
+    )
+
+
+def answers(*responses: httpx.Response | Exception):
+    """A handler giving these answers in turn, and the requests it got."""
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        given = responses[len(requests) - 1]
+        if isinstance(given, Exception):
+            raise given
+        return given
+
+    return handler, requests
 
 
 def test_search_reads_a_single_place_answer() -> None:
@@ -135,3 +151,34 @@ def test_an_unknown_answer_is_a_format_change() -> None:
 def test_search_limit_is_one_page() -> None:
     with pytest.raises(ValueError):
         client(lambda request: answer([])).search("x", limit=21)
+
+
+EMPTY_SEARCH = [["x", []]]
+
+
+@pytest.mark.parametrize(
+    "odd",
+    [
+        httpx.Response(200, text="<html>"),
+        httpx.Response(503),
+        httpx.ConnectError("reset"),
+    ],
+)
+def test_one_odd_answer_is_tried_again(odd) -> None:
+    handler, requests = answers(odd, answer(EMPTY_SEARCH))
+    assert client(handler).search("x") == []
+    assert len(requests) == 2
+
+
+def test_an_odd_answer_every_try_is_a_format_change() -> None:
+    handler, requests = answers(*[httpx.Response(200, text="<html>")] * 3)
+    with pytest.raises(GoogleMapsFormatError):
+        client(handler).search("x")
+    assert len(requests) == 3
+
+
+def test_a_refusal_is_not_tried_again() -> None:
+    handler, requests = answers(httpx.Response(429), answer(EMPTY_SEARCH))
+    with pytest.raises(GoogleMapsBlockedError):
+        client(handler).search("x")
+    assert len(requests) == 1

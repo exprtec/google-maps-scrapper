@@ -20,7 +20,7 @@ Client and scraper for Google Maps / Google Business Profile data. No official A
 * Every browser launch gets a random desktop Chrome user agent; pass `user_agent=` to `google_maps_browser` to pin one.
 * Long-running jobs should pass `stall_timeout=` (seconds) to `google_maps_browser`: a call that stops making progress gets its browser killed and raises `BrowserStalledError`, and the next call relaunches the browser.
 * Pages skip map tiles, photos and fonts (and the launched browser skips images), which halves Chromium's CPU. Don't scrape anything that needs them rendered.
-* No retry/backoff/proxy rotation is built in; `google_maps_client(proxy=...)` takes one proxy URL — see [Limits](#limits).
+* `GoogleMapsClient` retries a dropped connection, a 5xx or an answer without its JSON up to 3 times; a refusal is never retried. No proxy rotation; `google_maps_client(proxy=...)` takes one proxy URL — see [Limits](#limits).
 * Package development (tests, lint, versioning): see [Development](references/development.md).
 
 ## Search, Then Scrape
@@ -67,4 +67,4 @@ If your project also needs Playwright's browser binary (it almost certainly does
 
 ## Limits
 
-* No retry/backoff and no proxy rotation. A throttled `GoogleMapsClient` request raises `GoogleMapsBlockedError`; the browser's search/place-detail path has no such detection, and a throttled browser search silently returns thin/empty results. If you need resilience against sustained blocking at scale, that's a paid API's job (Outscraper, SerpApi), not this package's.
+* No backoff on refusal and no proxy rotation. A throttled `GoogleMapsClient` request raises `GoogleMapsBlockedError` at once; the browser's search/place-detail path has no such detection, and a throttled browser search silently returns thin/empty results. If you need resilience against sustained blocking at scale, that's a paid API's job (Outscraper, SerpApi), not this package's.

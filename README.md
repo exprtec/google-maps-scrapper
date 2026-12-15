@@ -62,8 +62,10 @@ with google_maps_browser() as maps:
   fields could be read, since Google's markup changes without notice.
 - Each browser launch gets a random desktop Chrome user agent unless you pass
   `user_agent=`.
-- There's no retry/backoff or proxy rotation built in; `google_maps_client`
-  takes a `proxy=` URL if you need one.
+- `GoogleMapsClient` tries a request up to 3 times when the connection drops,
+  Google errs (5xx) or answers without its JSON; a refusal (403, 429 or a
+  `/sorry/` redirect) raises `GoogleMapsBlockedError` at once. There's no proxy
+  rotation; `google_maps_client` takes a `proxy=` URL if you need one.
 
 ## Development
 
