@@ -14,9 +14,9 @@ Client and scraper for Google Maps / Google Business Profile data. No official A
 * Search: `scraper.search_places_adaptive(query, latitude=.., longitude=..)` → `list[MapsSearchLink]`. Handles Google's ~120-results-per-query cap by splitting the map viewport automatically; safe to use even when you don't expect a saturated result set. Pass the location's coordinates and zoom (from `scraper.locate("Amberley, NZ")` → `MapsView`, or zoom 12 by default): splitting then stays within that area instead of the (often region-wide) view Google picked for the seed query.
 * Place detail: `scraper.scrape_place(url, fallback_name=..)` → `PlaceProfile`. Never raises — a selector miss just leaves that field blank, so check for empty strings, not exceptions.
 * Top results for a query: `maps.search(query, limit=5)` → `list[PlaceProfile]` with every detail filled, at most 20. Deciding which result is a given business is the caller's job.
-* Reviews: `maps.reviews(maps_url)` → `list[MapsReview]`, newest first, with `published_at`. A place with no reviews returns `[]`. Pass `known_ids=` (external ids you already store) on re-syncs: paging stops at the first known review.
+* Reviews: `maps.reviews(maps_url)` → `list[MapsReview]`, newest first, with `published_at`. A place with no reviews returns `[]`. Pass `known_ids=` (external ids you already store) on re-syncs: it returns only the reviews newer than the first known one.
 * `GoogleMapsClient` raises `GoogleMapsBlockedError` when Google throttles the IP and `GoogleMapsFormatError` when Google changed its answer's format; stop the job on either.
-* Pass `locale=` to `google_maps_browser` (or `language=` to `google_maps_client`) matching the business's country (`"en-AU"`, `"en-NZ"`, ...) — it changes the address/phone formatting Google renders.
+* Pass `locale=` to `google_maps_browser` matching the business's country (`"en-AU"`, `"en-NZ"`, ...) — it changes the address/phone formatting Google renders.
 * Every browser launch gets a random desktop Chrome user agent; pass `user_agent=` to `google_maps_browser` to pin one.
 * Long-running jobs should pass `stall_timeout=` (seconds) to `google_maps_browser`: a call that stops making progress gets its browser killed and raises `BrowserStalledError`, and the next call relaunches the browser.
 * Pages skip map tiles, photos and fonts (and the launched browser skips images), which halves Chromium's CPU. Don't scrape anything that needs them rendered.
@@ -46,7 +46,7 @@ with google_maps_client() as maps:
     reviews = maps.reviews(place.maps_url, known_ids=stored_ids)
 ```
 
-Each `MapsReview` has `stars`, `username`, `text`, `date_text` (Google's relative label), `published_at` (exact, UTC), `date` (its ISO date) and `external_id`, Google's stable review id. Pass `max_reviews=N` to stop early.
+Each `MapsReview` has `external_id` (Google's stable review id), `stars`, `username`, `text` and `published_at` (exact, UTC). Pass `max_reviews=N` to stop early.
 
 ## Installing In A Consuming Project
 

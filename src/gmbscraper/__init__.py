@@ -16,7 +16,7 @@ from gmbscraper.models import (
     PlaceProfile,
     SearchWindow,
 )
-from gmbscraper.parsing import normalize_text, place_feature_id
+from gmbscraper.parsing import normalize_text
 
 __all__ = [
     "BrowserStalledError",
@@ -34,6 +34,5 @@ __all__ = [
     "google_maps_browser",
     "google_maps_client",
     "normalize_text",
-    "place_feature_id",
     "run_chunked",
 ]

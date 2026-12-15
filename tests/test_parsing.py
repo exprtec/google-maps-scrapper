@@ -9,7 +9,6 @@ from gmbscraper.parsing import (
     normalize_text,
     parse_decimal,
     parse_int,
-    parse_review_count_label,
     place_feature_id,
 )
 
@@ -28,12 +27,6 @@ def test_parse_decimal() -> None:
 def test_parse_int() -> None:
     assert parse_int("1,234 reviews") == 1234
     assert parse_int("") is None
-
-
-def test_parse_review_count_label() -> None:
-    assert parse_review_count_label("1,234 reviews") == 1234
-    assert parse_review_count_label("4.5 (87)") == 87
-    assert parse_review_count_label("no reviews yet") is None
 
 
 def test_extract_place_id_prefers_cid() -> None:
@@ -57,4 +50,5 @@ def test_is_generic_search_heading() -> None:
 def test_place_feature_id() -> None:
     url = "https://www.google.com/maps/place/x/data=!4m6!3m5!1s0x3922691029581c13:0x1B3FF9D4247B4509!8m2"
     assert place_feature_id(url) == "0x3922691029581c13:0x1b3ff9d4247b4509"
+    assert extract_place_id(url) == place_feature_id(url)
     assert place_feature_id("https://maps.google.com/?cid=1963562652097266953") == ""

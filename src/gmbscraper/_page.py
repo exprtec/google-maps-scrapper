@@ -1,14 +1,16 @@
 from __future__ import annotations
 
 import contextlib
+import re
 import time
 from decimal import Decimal
 from typing import Any
 
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
-from gmbscraper.parsing import normalize_text, parse_decimal, parse_review_count_label
+from gmbscraper.parsing import normalize_text, parse_decimal, parse_int
 
+# Map tiles, photos and fonts are most of Chromium's CPU; scraping only reads text.
 BLOCKED_URLS = (
     "*/maps/vt*",
     "*/vt/icon*",
@@ -87,17 +89,14 @@ def first_attr(page: Any, selectors: tuple[str, ...], attr: str) -> str:
 
 
 def read_rating(page: Any) -> tuple[Decimal | None, int | None]:
-    """The place's own rating and review count; the page also lists other places' ratings."""
-    try:
-        labels = page.evaluate(
-            """() => [...(document.querySelector('div.F7nice')?.querySelectorAll('[aria-label]') || [])]
-                .map((el) => el.getAttribute('aria-label'))"""
-        )
-    except Exception:
-        return None, None
-    rating = next((parse_decimal(label) for label in labels if "star" in label.lower()), None)
-    count = next(filter(None, map(parse_review_count_label, labels)), None)
-    return rating, count
+    """The place's own rating and review count, from its header: "4.9" over "(22)"."""
+    with contextlib.suppress(Exception):
+        header = page.locator("div.F7nice").first
+        if header.count():
+            text = header.inner_text(timeout=2000)
+            count = re.search(r"\(([\d.,\s]+)\)", text)
+            return parse_decimal(text.split("(")[0]), parse_int(count.group(1)) if count else None
+    return None, None
 
 
 def resolve_maps_place_url(page: Any, maps_url: str) -> str:

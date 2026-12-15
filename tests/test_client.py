@@ -61,7 +61,7 @@ def test_search_reads_a_single_place_answer() -> None:
 
 
 def test_search_reads_a_list_answer_in_order_up_to_the_limit() -> None:
-    body: list = [None] * 65
+    body: list = [["plumber Taupo", []], *[None] * 64]
     body[64] = [[None, place(f"0x1:0x{n}", f"Place {n}")] for n in range(4)]
     found = client(lambda request: answer(body)).search("plumber Taupo", limit=3)
     assert [p.name for p in found] == ["Place 0", "Place 1", "Place 2"]
@@ -72,7 +72,7 @@ def test_search_escapes_the_query_inside_its_field_mask() -> None:
 
     def handler(request: httpx.Request) -> httpx.Response:
         seen.update(parse_qs(urlparse(str(request.url)).query))
-        return answer([])
+        return answer([["Fix*It Now!", []]])
 
     assert client(handler).search("Fix*It Now!") == []
     assert seen["q"] == ["Fix*It Now!"]
@@ -93,12 +93,11 @@ def test_reviews_pages_until_a_known_review() -> None:
         return answer([None, [*[None] * 10, [None, None, rows, None, None, None, next_token]]])
 
     reviews = client(handler).reviews(MAPS_URL, known_ids={"r3"})
-    assert [r.external_id for r in reviews] == ["r1", "r2", "r3", "r4"]
+    assert [r.external_id for r in reviews] == ["r1", "r2"]
     assert requested == [None, "next"]
     first = reviews[0]
-    assert first.text == "Great awning. Thanks & well done"
+    assert first.text == "Great awning.\nThanks & well done"
     assert first.published_at == datetime(2025, 3, 3, 2, 15, 32, 601000, tzinfo=UTC)
-    assert first.date == "2025-03-03"
 
 
 def test_reviews_of_a_place_without_any() -> None:
@@ -123,4 +122,16 @@ def test_an_unknown_answer_is_a_format_change() -> None:
     with pytest.raises(GoogleMapsFormatError):
         client(lambda request: httpx.Response(200, text="<html>")).search("x")
     with pytest.raises(GoogleMapsFormatError):
+        client(lambda request: answer([None])).search("x")
+    with pytest.raises(GoogleMapsFormatError):
         client(lambda request: answer([None, []])).reviews(MAPS_URL)
+    row = review("r1", 1740968132601)
+    row[5] = None
+    page = [None, [*[None] * 10, [None, None, [row]]]]
+    with pytest.raises(GoogleMapsFormatError):
+        client(lambda request: answer(page)).reviews(MAPS_URL)
+
+
+def test_search_limit_is_one_page() -> None:
+    with pytest.raises(ValueError):
+        client(lambda request: answer([])).search("x", limit=21)

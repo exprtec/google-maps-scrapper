@@ -33,26 +33,11 @@ def parse_int(value: Any) -> int | None:
     return int(digits) if digits else None
 
 
-def parse_review_count_label(value: Any) -> int | None:
-    raw = normalize_text(value).lower()
-    match = re.fullmatch(r"([0-9][0-9,]*)\s+reviews?", raw)
-    if match:
-        return parse_int(match.group(1))
-    match = re.fullmatch(r"\d(?:\.\d)?\s+\(([0-9][0-9,]*)\)", raw)
-    if match:
-        return parse_int(match.group(1))
-    match = re.search(r"\b([0-9][0-9,]*)\s+reviews?\b", raw)
-    if match:
-        return parse_int(match.group(1))
-    return None
-
-
 def extract_place_id(url: str) -> str:
     cid_match = CID_PATTERN.search(url or "")
     if cid_match:
         return cid_match.group(1)
-    id_match = PLACE_ID_PATTERN.search(url or "")
-    return id_match.group(1) if id_match else ""
+    return place_feature_id(url)
 
 
 def place_feature_id(url: str) -> str:

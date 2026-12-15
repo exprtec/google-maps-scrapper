@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import html
 import json
-import re
 from collections.abc import Collection, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
@@ -21,9 +20,10 @@ SEARCH_URL = "https://www.google.com/search"
 REVIEWS_URL = (
     "https://www.google.com/httpservice/web/PrivateLocalSearchUiDataService/GetLocalBoqProxy"
 )
+SEARCH_PAGE_SIZE = 20
 # The fields Maps' web app asks a search for; without them Google returns ids but no details.
 SEARCH_FIELDS = (
-    "!7i20!10b1!12m57!1m5!18b1!30b1!31m1!1b1!34e1!2m4!5m1!6e2!20e3!39b1!6m26!32i1!49b1!63m0!66b1"
+    f"!7i{SEARCH_PAGE_SIZE}!10b1!12m57!1m5!18b1!30b1!31m1!1b1!34e1!2m4!5m1!6e2!20e3!39b1!6m26!32i1!49b1!63m0!66b1"
     "!85b1!114b1!149b1!206b1!209b1!212b1!215b1!216b1!222b1!223b1!235b1!253b1!262b1!266b1!270b1"
     "!273b1!281b1!294b1!300b1!301b1!317b1!327m0!10b1!12b1!13b1!14b1!16b1!17m1!3e1!20m3!5e2!6b1"
     "!14b1!46m1!1b0!96b1!97m1!2b1!99b1!105m1!1b1!19m4!2m3!1i360!2i120!4i8!20m57!2m2!1i203!2i100"
@@ -42,9 +42,8 @@ SEARCH_FIELDS = (
     "!1e81!42b1!49m10!3b1!6m2!1b1!2b1!7m2!1e3!2b1!8b1!9b1!10e2!50m3!2e2!3m1!3b1!61b1!67m3!7b1"
     "!10b1!14b1!69i807!77b1"
 )
-SEARCH_PAGE_SIZE = 20
-# Google serves at most 60 reviews a page.
-REVIEWS_PAGE_SIZE = 50
+# The most reviews Google serves a page.
+REVIEWS_PAGE_SIZE = 60
 REVIEWS_NEWEST_FIRST = 2
 XSSI_PREFIX = ")]}'"
 USER_AGENT = (
@@ -67,7 +66,9 @@ class GoogleMapsClient:
         self._language = language
 
     def search(self, query: str, *, limit: int = SEARCH_PAGE_SIZE) -> list[PlaceProfile]:
-        """Up to the first 20 places Google Maps lists for the query, in its order."""
+        """The first `limit` places Google Maps lists for the query, in its order."""
+        if not 1 <= limit <= SEARCH_PAGE_SIZE:
+            raise ValueError(f"limit must be 1 to {SEARCH_PAGE_SIZE}, not {limit}")
         # In a pb field `*` escapes, so `!` and `*` in the query are written as their escapes.
         escaped = query.replace("*", "*2A").replace("!", "*21")
         data = self._get(
@@ -83,7 +84,7 @@ class GoogleMapsClient:
         known_ids: Collection[str] = (),
         max_reviews: int | None = None,
     ) -> list[MapsReview]:
-        """A place's reviews newest first, stopping after the first one in `known_ids`."""
+        """A place's reviews newest first, up to the first one in `known_ids`."""
         feature_id = place_feature_id(maps_url)
         if not feature_id:
             raise ValueError(f"no place feature id in {maps_url!r}")
@@ -95,11 +96,14 @@ class GoogleMapsClient:
                 {"hl": self._language, "reqpld": _reviews_request(feature_id, token)},
             )
             page, token = parse_reviews_page(data)
-            reviews.extend(page)
+            for review in page:
+                if review.external_id in known_ids:
+                    return reviews[:max_reviews]
+                reviews.append(review)
             # A place without reviews still answers with a next-page token.
-            if not page or not token or any(r.external_id in known_ids for r in page):
+            if not page or not token:
                 break
-        return reviews if max_reviews is None else reviews[:max_reviews]
+        return reviews[:max_reviews]
 
     def _get(self, url: str, params: dict[str, str]) -> Any:
         response = self._http.get(url, params=params)
@@ -125,8 +129,11 @@ def google_maps_client(
 
 
 def parse_search(data: Any) -> list[PlaceProfile]:
+    entries = _at(data, 0, 1)
+    if not isinstance(entries, list):
+        raise GoogleMapsFormatError("search answer has no result entries")
     # A query naming one business answers with that place; any other with a list of them.
-    places = [_at(item, 14) for item in _at(data, 0, 1) or []]
+    places = [_at(item, 14) for item in entries]
     places += [_at(item, 1) for item in _at(data, 64) or []]
     found: dict[str, PlaceProfile] = {}
     for place in places:
@@ -164,19 +171,15 @@ def _place(place: list) -> PlaceProfile:
 
 
 def _review(row: list) -> MapsReview:
-    published_ms = _at(row, 2, 2)
-    published_at = (
-        datetime.fromtimestamp(int(published_ms) / 1000, tz=UTC) if published_ms else None
-    )
-    text = html.unescape(re.sub(r"<br\s*/?>", "\n", _at(row, 27) or ""))
+    external_id, stars, published_ms = _at(row, 5), _at(row, 1), _at(row, 2, 2)
+    if not (isinstance(external_id, str) and stars in range(1, 6) and published_ms):
+        raise GoogleMapsFormatError("review row has no id, stars or publish time")
     return MapsReview(
-        external_id=_at(row, 5) or "",
-        stars=int(_at(row, 1) or 0),
+        external_id=external_id,
+        stars=stars,
         username=_at(row, 3, 0) or "",
-        text=" ".join(text.split()),
-        date_text=_at(row, 2, 0) or "",
-        date=published_at.date().isoformat() if published_at else "",
-        published_at=published_at,
+        text=html.unescape((_at(row, 27) or "").replace("<br>", "\n")).strip(),
+        published_at=datetime.fromtimestamp(int(published_ms) / 1000, tz=UTC),
     )
 
 
