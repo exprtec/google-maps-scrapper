@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import html
 import json
+import time
 from collections.abc import Collection, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
@@ -21,6 +22,8 @@ REVIEWS_URL = (
     "https://www.google.com/httpservice/web/PrivateLocalSearchUiDataService/GetLocalBoqProxy"
 )
 SEARCH_PAGE_SIZE = 20
+# Google now and then drops a connection, errs, or answers oddly once; a refusal is never tried again.
+TRIES = 3
 # The fields Maps' web app asks a search for; without them Google returns ids but no details.
 SEARCH_FIELDS = (
     f"!7i{SEARCH_PAGE_SIZE}!10b1!12m57!1m5!18b1!30b1!31m1!1b1!34e1!2m4!5m1!6e2!20e3!39b1!6m26!32i1!49b1!63m0!66b1"
@@ -61,9 +64,10 @@ class GoogleMapsFormatError(RuntimeError):
 
 
 class GoogleMapsClient:
-    def __init__(self, http: httpx.Client, *, language: str) -> None:
+    def __init__(self, http: httpx.Client, *, language: str, retry_delay: float = 2.0) -> None:
         self._http = http
         self._language = language
+        self._retry_delay = retry_delay
 
     def search(self, query: str, *, limit: int = SEARCH_PAGE_SIZE) -> list[PlaceProfile]:
         """The first `limit` places Google Maps lists for the query, in its order."""
@@ -106,13 +110,27 @@ class GoogleMapsClient:
         return reviews[:max_reviews]
 
     def _get(self, url: str, params: dict[str, str]) -> Any:
-        response = self._http.get(url, params=params)
-        if response.status_code in (403, 429) or "/sorry/" in response.headers.get("location", ""):
-            raise GoogleMapsBlockedError(f"Google refused {url} with {response.status_code}")
-        response.raise_for_status()
-        if not response.text.startswith(XSSI_PREFIX):
-            raise GoogleMapsFormatError(f"{url} answered without its JSON prefix")
-        return json.loads(response.text[len(XSSI_PREFIX) :])
+        for attempt in range(TRIES):
+            last = attempt == TRIES - 1
+            try:
+                response = self._http.get(url, params=params)
+            except httpx.TransportError:
+                if last:
+                    raise
+            else:
+                status = response.status_code
+                if status in (403, 429) or "/sorry/" in response.headers.get("location", ""):
+                    raise GoogleMapsBlockedError(f"Google refused {url} with {status}")
+                if status < 500:
+                    response.raise_for_status()
+                    if response.text.startswith(XSSI_PREFIX):
+                        return json.loads(response.text[len(XSSI_PREFIX) :])
+                    if last:
+                        raise GoogleMapsFormatError(f"{url} answered without its JSON prefix")
+                elif last:
+                    response.raise_for_status()
+            time.sleep(self._retry_delay * 2**attempt)
+        raise AssertionError("unreachable")
 
 
 @contextmanager
