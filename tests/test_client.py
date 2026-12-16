@@ -247,23 +247,50 @@ def test_search_area_keeps_places_inside_a_quiet_area_in_one_request() -> None:
     assert {p.place_id for p in found} == {"0x1:0x1", "0xa:0xb"}
 
 
-def test_search_area_pages_a_full_window_up_to_the_page_cap() -> None:
+def test_search_area_pages_and_splits_a_full_window_up_to_the_caps() -> None:
     requests: list[httpx.Request] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
         requests.append(request)
         lat, lng = float(pb_value(request, "3d")), float(pb_value(request, "2d"))
         offset = int(pb_value(request, "8i") or 0)
-        whole = int(pb_value(request, "1d") or 0) == area.camera_distance
-        count = 20 if whole else 3
         return list_answer(
-            [located_place(f"0x{lat}{lng}{offset}{i}:0x1", lat, lng) for i in range(count)]
+            [located_place(f"0x{lat}{lng}{offset}{i}:0x1", lat, lng) for i in range(20)]
         )
 
-    area = MapsView(lat=-33.9, lng=151.2, zoom=13)
-    client(handler).search_area("plumber", area)
+    client(handler).search_area("plumber", MapsView(lat=-33.9, lng=151.2, zoom=12))
+    assert len(requests) == (1 + 4 + 16 + 64) * 10
     assert [int(pb_value(r, "8i") or 0) for r in requests[:10]] == list(range(0, 200, 20))
-    assert len(requests) == 10 + 4
+
+
+def own_then_padding(area: MapsView, own_per_page: list[int]):
+    """The area's pages: so many of its own places, the rest outside it; its quarters answer empty."""
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        page = int(pb_value(request, "8i") or 0) // 20
+        if int(pb_value(request, "1d") or 0) != area.camera_distance or page >= len(own_per_page):
+            return list_answer([])
+        own = own_per_page[page]
+        return list_answer(
+            [located_place(f"0x{page}{i}:0x1", area.lat, area.lng) for i in range(own)]
+            + [located_place(f"0x{page}{i}:0x2", area.lat + 5, area.lng) for i in range(20 - own)]
+        )
+
+    return handler, requests
+
+
+@pytest.mark.parametrize(
+    ("own_per_page", "requests_made"),
+    [([20, 3], 2 + 4), ([15, 5, 20], 2 + 4), ([5, 20], 1)],
+    ids=["list ends early", "padded", "quiet"],
+)
+def test_search_area_splits_a_window_listing_a_page_of_its_own(own_per_page, requests_made) -> None:
+    area = MapsView(lat=-33.9, lng=151.2, zoom=12)
+    handler, requests = own_then_padding(area, own_per_page)
+    client(handler).search_area("plumber", area)
+    assert len(requests) == requests_made
 
 
 def test_the_client_keeps_no_cookies() -> None:

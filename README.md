@@ -7,8 +7,9 @@ Places API key.
 - `locate("Amberley, Canterbury, NZ")`: where Google puts a place, and the zoom it frames it at; `None` when Google doesn't know it.
 - `search_area("plumber", area)`: every place Google lists for a query inside an
   area, with name, categories, address, phone, website, rating, review count and
-  coordinates. Busy areas split into quarters to get past Google's per-query cap,
-  so one search costs 1 request for a quiet area and at most 850 for a dense one.
+  coordinates. An area listing a page (20) or more of its own places splits into
+  quarters, up to three times, as Google lists a wide area only in part; one search
+  costs 1 request for a quiet area and at most 850 for a dense one.
 - `search(query, limit=5)`: the top results for a query, for matching a known business.
 - `reviews(maps_url)`: a place's reviews newest first, with exact publish times.
 
