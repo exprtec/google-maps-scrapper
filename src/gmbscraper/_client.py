@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import html
 import json
+import math
 import time
 from collections.abc import Collection, Iterator
 from contextlib import contextmanager
@@ -14,7 +15,7 @@ from urllib.parse import quote_plus
 
 import httpx
 
-from gmbscraper.models import MapsReview, PlaceProfile
+from gmbscraper.models import MapsReview, MapsView, PlaceProfile
 from gmbscraper.parsing import place_feature_id
 
 SEARCH_URL = "https://www.google.com/search"
@@ -45,6 +46,14 @@ SEARCH_FIELDS = (
     "!1e81!42b1!49m10!3b1!6m2!1b1!2b1!7m2!1e3!2b1!8b1!9b1!10e2!50m3!2e2!3m1!3b1!61b1!67m3!7b1"
     "!10b1!14b1!69i807!77b1"
 )
+# An area is read as a 1366x900 map window at its zoom, the frame the browser scraper stored zooms in.
+WINDOW_WIDTH, WINDOW_HEIGHT = 1366, 900
+EQUATOR_METRES_PER_PIXEL_AT_ZOOM_0 = 156543.03392
+# Measured on 38 places: that window frames a place this many zoom levels closer than Google's framing distance.
+FRAMING_ZOOM_OFFSET = 1.89
+# A window whose results are still inside it after this many pages holds more than Google lists; it splits.
+WINDOW_PAGES = 10
+MAX_SPLITS = 3
 # The most reviews Google serves a page.
 REVIEWS_PAGE_SIZE = 60
 REVIEWS_NEWEST_FIRST = 2
@@ -73,13 +82,81 @@ class GoogleMapsClient:
         """The first `limit` places Google Maps lists for the query, in its order."""
         if not 1 <= limit <= SEARCH_PAGE_SIZE:
             raise ValueError(f"limit must be 1 to {SEARCH_PAGE_SIZE}, not {limit}")
+        return parse_search(self._search(query, ""))[:limit]
+
+    def locate(self, query: str) -> MapsView | None:
+        """Where Google Maps puts a place such as "Amberley, Canterbury, NZ", at the zoom it frames it."""
+        data = self._search(query, "")
+        frame = _at(data, 1, 0)
+        if not (
+            isinstance(frame, list)
+            and len(frame) == 3
+            and all(isinstance(v, int | float) for v in frame)
+        ):
+            return None
+        distance, lng, lat = frame
+        pin = _at(data, 0, 1, 0, 14, 9)
+        if _at(pin, 2) is not None and _at(pin, 3) is not None:
+            lat, lng = pin[2], pin[3]
+        metres_per_pixel = EQUATOR_METRES_PER_PIXEL_AT_ZOOM_0 * math.cos(math.radians(lat))
+        zoom = math.log2(metres_per_pixel * WINDOW_HEIGHT / distance) + FRAMING_ZOOM_OFFSET
+        return MapsView(lat=lat, lng=lng, zoom=round(zoom))
+
+    def search_area(self, query: str, area: MapsView) -> list[PlaceProfile]:
+        """Every place Google Maps lists for the query in the area; a place name in it ranks the whole region."""
+        found: dict[str, PlaceProfile] = {}
+        self._search_window(query, area, found, splits=0)
+        return list(found.values())
+
+    def _search_window(
+        self, query: str, window: MapsView, found: dict[str, PlaceProfile], *, splits: int
+    ) -> None:
+        half_lat, half_lng, height = _window_span(window)
+        located = f"!4m12!1m3!1d{height}!2d{window.lng}!3d{window.lat}!2m3!1f0!2f0!3f0"
+        located += f"!3m2!1i{WINDOW_WIDTH}!2i{WINDOW_HEIGHT}!4f13.1"
+        full = True
+        for page in range(WINDOW_PAGES):
+            places = parse_search(self._search(query, located, offset=page * SEARCH_PAGE_SIZE))
+            inside = [
+                place
+                for place in places
+                if place.lat is not None
+                and place.lng is not None
+                and abs(float(place.lat) - window.lat) <= half_lat
+                and abs(float(place.lng) - window.lng) <= half_lng
+            ]
+            for place in inside:
+                found.setdefault(place.place_id, place)
+            # Past the window's own places Google pads a page with ones further out.
+            if len(places) < SEARCH_PAGE_SIZE or len(inside) < len(places) / 2:
+                full = False
+                break
+        # A window always splits once: Google lists a quarter's places it leaves out of the whole.
+        if splits == 0 or (full and splits < MAX_SPLITS):
+            for lat_side in (-1, 1):
+                for lng_side in (-1, 1):
+                    quarter = MapsView(
+                        lat=window.lat + lat_side * half_lat / 2,
+                        lng=window.lng + lng_side * half_lng / 2,
+                        zoom=window.zoom + 1,
+                    )
+                    self._search_window(query, quarter, found, splits=splits + 1)
+
+    def _search(self, query: str, located: str, *, offset: int = 0) -> Any:
         # In a pb field `*` escapes, so `!` and `*` in the query are written as their escapes.
         escaped = query.replace("*", "*2A").replace("!", "*21")
-        data = self._get(
-            SEARCH_URL,
-            {"tbm": "map", "hl": self._language, "q": query, "pb": f"!1s{escaped}{SEARCH_FIELDS}"},
+        fields = SEARCH_FIELDS.replace(
+            f"!7i{SEARCH_PAGE_SIZE}", f"!7i{SEARCH_PAGE_SIZE}!8i{offset}", 1
         )
-        return parse_search(data)[:limit]
+        return self._get(
+            SEARCH_URL,
+            {
+                "tbm": "map",
+                "hl": self._language,
+                "q": query,
+                "pb": f"!1s{escaped}{located}{fields}",
+            },
+        )
 
     def reviews(
         self,
@@ -185,6 +262,20 @@ def _place(place: list) -> PlaceProfile:
         place_id=feature_id,
         lat=Decimal(str(lat)) if lat is not None else None,
         lng=Decimal(str(lng)) if lng is not None else None,
+    )
+
+
+def _window_span(window: MapsView) -> tuple[float, float, int]:
+    """Half the window's height and width in degrees, and its height in metres."""
+    metres_per_pixel = (
+        EQUATOR_METRES_PER_PIXEL_AT_ZOOM_0 * math.cos(math.radians(window.lat)) / 2**window.zoom
+    )
+    height = WINDOW_HEIGHT * metres_per_pixel
+    width = WINDOW_WIDTH * metres_per_pixel
+    return (
+        height / 110_574 / 2,
+        width / (111_320 * math.cos(math.radians(window.lat))) / 2,
+        round(height),
     )
 
 

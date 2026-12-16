@@ -8,7 +8,7 @@ from urllib.parse import parse_qs, urlparse
 import httpx
 import pytest
 
-from gmbscraper import GoogleMapsBlockedError, GoogleMapsClient, GoogleMapsFormatError
+from gmbscraper import GoogleMapsBlockedError, GoogleMapsClient, GoogleMapsFormatError, MapsView
 
 FEATURE_ID = "0x6d3b9415de835667:0xbc1d16d2341dea06"
 MAPS_URL = f"https://www.google.com/maps/place/Acme/data=!4m2!3m1!1s{FEATURE_ID}"
@@ -182,3 +182,68 @@ def test_a_refusal_is_not_tried_again() -> None:
     with pytest.raises(GoogleMapsBlockedError):
         client(handler).search("x")
     assert len(requests) == 1
+
+
+def located_place(feature_id: str, lat: float, lng: float) -> list:
+    fields = place(feature_id, feature_id)
+    fields[9] = [None, None, lat, lng]
+    return fields
+
+
+def list_answer(places: list) -> httpx.Response:
+    body: list = [["x", []], *[None] * 63, [[None, p] for p in places]]
+    return answer(body)
+
+
+def pb_value(request: httpx.Request, key: str) -> str:
+    pb = parse_qs(urlparse(str(request.url)).query)["pb"][0]
+    return pb.split(f"!{key}", 1)[1].split("!", 1)[0]
+
+
+def test_locate_reads_the_pin_and_framing() -> None:
+    pin = [*[None] * 14, located_place("0x1:0x2", -43.1576, 172.7301)]
+    body = [["Amberley", [pin]], [[46571.9, 172.747, -43.1518], [0, 0, 0], [1024, 768], 13.1]]
+    view = client(lambda request: answer(body)).locate("Amberley, Canterbury, NZ")
+    assert view is not None
+    assert (view.lat, view.lng, view.zoom) == (-43.1576, 172.7301, 13)
+
+
+def test_locate_without_a_framing_is_none() -> None:
+    assert client(lambda request: answer([["x", []]])).locate("Nowhere") is None
+
+
+def test_search_area_keeps_places_inside_and_splits_once() -> None:
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        lat, lng = float(pb_value(request, "3d")), float(pb_value(request, "2d"))
+        here = located_place(f"0x{len(requests)}:0x1", lat, lng)
+        shared = located_place("0xa:0xb", -33.9, 151.2)
+        far = located_place("0xf:0xf", lat + 5, lng + 5)
+        return list_answer([here, shared, far])
+
+    found = client(handler).search_area("plumber", MapsView(lat=-33.9, lng=151.2, zoom=13))
+    assert len(requests) == 5
+    assert all(pb_value(request, "8i") == "0" for request in requests)
+    ids = {p.place_id for p in found}
+    assert "0xf:0xf" not in ids
+    assert len(ids) == 6
+
+
+def test_search_area_pages_a_full_window_up_to_the_page_cap() -> None:
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        lat, lng = float(pb_value(request, "3d")), float(pb_value(request, "2d"))
+        offset = int(pb_value(request, "8i"))
+        zoom_13 = len(requests) <= 10
+        count = 20 if zoom_13 else 3
+        return list_answer(
+            [located_place(f"0x{lat}{lng}{offset}{i}:0x1", lat, lng) for i in range(count)]
+        )
+
+    client(handler).search_area("plumber", MapsView(lat=-33.9, lng=151.2, zoom=13))
+    assert [int(pb_value(r, "8i")) for r in requests[:10]] == list(range(0, 200, 20))
+    assert len(requests) == 10 + 4

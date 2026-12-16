@@ -7,7 +7,7 @@ from decimal import Decimal
 
 @dataclass
 class PlaceProfile:
-    """Everything scraped off a single Google Maps place page."""
+    """A place as Google Maps lists it in a search."""
 
     name: str = ""
     category: str = ""
@@ -36,28 +36,3 @@ class MapsView:
     lat: float
     lng: float
     zoom: int
-
-
-@dataclass(frozen=True)
-class SearchWindow:
-    south: float
-    west: float
-    north: float
-    east: float
-    zoom: int
-    label: str
-
-    @property
-    def center_lat(self) -> float:
-        return (self.south + self.north) / 2
-
-    @property
-    def center_lng(self) -> float:
-        return (self.west + self.east) / 2
-
-
-@dataclass(frozen=True)
-class MapsSearchLink:
-    maps_url: str
-    fallback_name: str
-    search_rank: int | None
