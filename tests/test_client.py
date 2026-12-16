@@ -266,6 +266,50 @@ def test_search_area_pages_a_full_window_up_to_the_page_cap() -> None:
     assert len(requests) == 10 + 4
 
 
+def padded_answers(area: MapsView, own: int, *, padded: bool = True):
+    """The window's first `own` places, then pages of places outside it or none; quarters answer with nothing."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        if int(pb_value(request, "1d") or 0) != area.camera_distance:
+            return list_answer([])
+        offset = int(pb_value(request, "8i") or 0)
+        page = [
+            located_place(f"0x{i}:0x1", area.lat, area.lng)
+            if i < own
+            else located_place(f"0x{i}:0x2", area.lat + 5, area.lng)
+            for i in range(offset, offset + 20)
+            if padded or i < own
+        ]
+        return list_answer(page)
+
+    requests: list[httpx.Request] = []
+    return handler, requests
+
+
+def test_search_area_splits_a_busy_window_google_pads_with_outside_places() -> None:
+    area = MapsView(lat=-33.9, lng=151.2, zoom=12)
+    handler, requests = padded_answers(area, own=25)
+    found = client(handler).search_area("plumber", area)
+    assert len(found) == 25
+    assert len(requests) == 2 + 4
+
+
+def test_search_area_splits_a_busy_window_whose_list_ends_early() -> None:
+    area = MapsView(lat=-33.9, lng=151.2, zoom=12)
+    handler, requests = padded_answers(area, own=25, padded=False)
+    assert len(client(handler).search_area("plumber", area)) == 25
+    assert len(requests) == 2 + 4
+
+
+def test_search_area_stops_a_quiet_window_google_pads_with_outside_places() -> None:
+    area = MapsView(lat=-33.9, lng=151.2, zoom=12)
+    handler, requests = padded_answers(area, own=5)
+    found = client(handler).search_area("plumber", area)
+    assert len(found) == 5
+    assert len(requests) == 1
+
+
 def test_the_client_keeps_no_cookies() -> None:
     request = httpx.Request("GET", "https://www.google.com/search")
     response = httpx.Response(

@@ -46,7 +46,6 @@ SEARCH_FIELDS = (
     "!1e81!42b1!49m10!3b1!6m2!1b1!2b1!7m2!1e3!2b1!8b1!9b1!10e2!50m3!2e2!3m1!3b1!61b1!67m3!7b1"
     "!10b1!14b1!69i807!77b1"
 )
-# A window whose results are still inside it after this many pages holds more than Google lists; it splits.
 WINDOW_PAGES = 10
 MAX_SPLITS = 3
 # The most reviews Google serves a page.
@@ -100,6 +99,7 @@ class GoogleMapsClient:
         return list(found.values())
 
     def _search_window(self, query: str, window: MapsView, *, depth: int) -> Iterator[PlaceProfile]:
+        listed = 0
         for page in range(WINDOW_PAGES):
             places = parse_search(self._search(query, window, offset=page * SEARCH_PAGE_SIZE))
             inside = [
@@ -110,10 +110,12 @@ class GoogleMapsClient:
                 and window.contains(float(p.lat), float(p.lng))
             ]
             yield from inside
+            listed += len(inside)
             # Past the window's own places Google pads a page with ones further out.
             if len(places) < SEARCH_PAGE_SIZE or len(inside) < len(places) / 2:
-                return
-        if depth < MAX_SPLITS:
+                break
+        # Google lists a wide window only in part, so one with a page or more of its own is split.
+        if listed >= SEARCH_PAGE_SIZE and depth < MAX_SPLITS:
             for quarter in window.quarters():
                 yield from self._search_window(query, quarter, depth=depth + 1)
 
