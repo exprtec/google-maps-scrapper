@@ -79,7 +79,7 @@ class GoogleMapsClient:
             raise ValueError(f"limit must be 1 to {SEARCH_PAGE_SIZE}, not {limit}")
         return parse_search(self._search(query))[:limit]
 
-    def locate(self, query: str) -> MapsView:
+    def locate(self, query: str) -> MapsView | None:
         """Where Google Maps puts a place such as "Amberley, Canterbury, NZ", at the zoom it frames it."""
         data = self._search(query)
         frame = _at(data, 1, 0)
@@ -90,11 +90,11 @@ class GoogleMapsClient:
             and frame[0] > 0
         ):
             raise GoogleMapsFormatError("search answer has no map frame")
-        distance, lng, lat = frame
+        # A place Google doesn't know gets no pin, and a frame around the whole region.
         pin = _at(data, 0, 1, 0, 14, 9)
-        if _at(pin, 2) is not None and _at(pin, 3) is not None:
-            lat, lng = pin[2], pin[3]
-        return MapsView.framed(lat, lng, distance)
+        if _at(pin, 2) is None or _at(pin, 3) is None:
+            return None
+        return MapsView.framed(pin[2], pin[3], frame[0])
 
     def search_area(self, query: str, area: MapsView) -> list[PlaceProfile]:
         """Every place Google Maps lists for the query in the area, in 1 to 850 requests."""

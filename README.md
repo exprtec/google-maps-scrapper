@@ -4,7 +4,7 @@ A typed client for Google Maps over plain HTTP: area search, place lookup and
 reviews, read from the JSON Google Maps' own web app fetches. No browser, no
 Places API key.
 
-- `locate("Amberley, Canterbury, NZ")`: where Google puts a place, and the zoom it frames it at.
+- `locate("Amberley, Canterbury, NZ")`: where Google puts a place, and the zoom it frames it at; `None` when Google doesn't know it.
 - `search_area("plumber", area)`: every place Google lists for a query inside an
   area, with name, categories, address, phone, website, rating, review count and
   coordinates. Busy areas split into quarters to get past Google's per-query cap,

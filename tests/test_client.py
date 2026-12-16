@@ -208,6 +208,11 @@ def test_locate_reads_the_pin_and_framing() -> None:
     assert (view.lat, view.lng, view.zoom) == (-43.1576, 172.7301, 13)
 
 
+def test_locate_without_a_pin_is_none() -> None:
+    body = [["Kindred, FL, US", [[]]], [[3611499.2, -81.375, 27.876], [0, 0, 0], [1024, 768], 13.1]]
+    assert client(lambda request: answer(body)).locate("Kindred, FL, US") is None
+
+
 @pytest.mark.parametrize("frame", [None, [0, 172.7, -43.1], ["x", 172.7, -43.1]])
 def test_locate_without_a_framing_is_a_format_change(frame) -> None:
     with pytest.raises(GoogleMapsFormatError):
