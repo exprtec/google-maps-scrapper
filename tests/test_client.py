@@ -8,7 +8,13 @@ from urllib.parse import parse_qs, urlparse
 import httpx
 import pytest
 
-from gmbscraper import GoogleMapsBlockedError, GoogleMapsClient, GoogleMapsFormatError, MapsView
+from gmbscraper import (
+    GoogleMapsBlockedError,
+    GoogleMapsClient,
+    GoogleMapsFormatError,
+    MapsView,
+    google_maps_client,
+)
 
 FEATURE_ID = "0x6d3b9415de835667:0xbc1d16d2341dea06"
 MAPS_URL = f"https://www.google.com/maps/place/Acme/data=!4m2!3m1!1s{FEATURE_ID}"
@@ -258,3 +264,13 @@ def test_search_area_pages_a_full_window_up_to_the_page_cap() -> None:
     client(handler).search_area("plumber", area)
     assert [int(pb_value(r, "8i") or 0) for r in requests[:10]] == list(range(0, 200, 20))
     assert len(requests) == 10 + 4
+
+
+def test_the_client_keeps_no_cookies() -> None:
+    request = httpx.Request("GET", "https://www.google.com/search")
+    response = httpx.Response(
+        200, headers={"set-cookie": "NID=1; Domain=.google.com; Path=/"}, request=request
+    )
+    with google_maps_client() as maps:
+        maps._http.cookies.extract_cookies(response)
+        assert not maps._http.cookies

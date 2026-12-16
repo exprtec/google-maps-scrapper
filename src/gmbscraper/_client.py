@@ -10,6 +10,7 @@ from collections.abc import Collection, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from decimal import Decimal
+from http.cookiejar import CookieJar, DefaultCookiePolicy
 from typing import Any
 from urllib.parse import quote_plus
 
@@ -187,6 +188,8 @@ def google_maps_client(
         headers={"user-agent": USER_AGENT, "accept-language": language},
         proxy=proxy,
         timeout=30,
+        # Google cuts a cookie session off after 8 pages of a place's reviews; this jar stores none.
+        cookies=CookieJar(policy=DefaultCookiePolicy(allowed_domains=[])),
     ) as http:
         yield GoogleMapsClient(http, language=language)
 
