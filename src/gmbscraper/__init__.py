@@ -1,4 +1,4 @@
-"""Google Maps / Google Business Profile search, place details and reviews."""
+"""Google Maps search, places and reviews over plain HTTP."""
 
 from gmbscraper._client import (
     GoogleMapsBlockedError,
@@ -6,33 +6,16 @@ from gmbscraper._client import (
     GoogleMapsFormatError,
     google_maps_client,
 )
-from gmbscraper._parallel import chunk_items, run_chunked
-from gmbscraper._scraper import BrowserStalledError, GoogleMapsScraper, google_maps_browser
 from gmbscraper._version import __version__
-from gmbscraper.models import (
-    MapsReview,
-    MapsSearchLink,
-    MapsView,
-    PlaceProfile,
-    SearchWindow,
-)
-from gmbscraper.parsing import normalize_text
+from gmbscraper.models import MapsReview, MapsView, PlaceProfile
 
 __all__ = [
-    "BrowserStalledError",
     "GoogleMapsBlockedError",
     "GoogleMapsClient",
     "GoogleMapsFormatError",
-    "GoogleMapsScraper",
     "MapsReview",
-    "MapsSearchLink",
     "MapsView",
     "PlaceProfile",
-    "SearchWindow",
     "__version__",
-    "chunk_items",
-    "google_maps_browser",
     "google_maps_client",
-    "normalize_text",
-    "run_chunked",
 ]

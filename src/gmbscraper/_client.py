@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import html
 import json
+import re
 import time
 from collections.abc import Collection, Iterator
 from contextlib import contextmanager
@@ -14,8 +15,7 @@ from urllib.parse import quote_plus
 
 import httpx
 
-from gmbscraper.models import MapsReview, PlaceProfile
-from gmbscraper.parsing import place_feature_id
+from gmbscraper.models import WINDOW_HEIGHT, WINDOW_WIDTH, MapsReview, MapsView, PlaceProfile
 
 SEARCH_URL = "https://www.google.com/search"
 REVIEWS_URL = (
@@ -26,7 +26,7 @@ SEARCH_PAGE_SIZE = 20
 TRIES = 3
 # The fields Maps' web app asks a search for; without them Google returns ids but no details.
 SEARCH_FIELDS = (
-    f"!7i{SEARCH_PAGE_SIZE}!10b1!12m57!1m5!18b1!30b1!31m1!1b1!34e1!2m4!5m1!6e2!20e3!39b1!6m26!32i1!49b1!63m0!66b1"
+    "!10b1!12m57!1m5!18b1!30b1!31m1!1b1!34e1!2m4!5m1!6e2!20e3!39b1!6m26!32i1!49b1!63m0!66b1"
     "!85b1!114b1!149b1!206b1!209b1!212b1!215b1!216b1!222b1!223b1!235b1!253b1!262b1!266b1!270b1"
     "!273b1!281b1!294b1!300b1!301b1!317b1!327m0!10b1!12b1!13b1!14b1!16b1!17m1!3e1!20m3!5e2!6b1"
     "!14b1!46m1!1b0!96b1!97m1!2b1!99b1!105m1!1b1!19m4!2m3!1i360!2i120!4i8!20m57!2m2!1i203!2i100"
@@ -45,9 +45,13 @@ SEARCH_FIELDS = (
     "!1e81!42b1!49m10!3b1!6m2!1b1!2b1!7m2!1e3!2b1!8b1!9b1!10e2!50m3!2e2!3m1!3b1!61b1!67m3!7b1"
     "!10b1!14b1!69i807!77b1"
 )
+# A window whose results are still inside it after this many pages holds more than Google lists; it splits.
+WINDOW_PAGES = 10
+MAX_SPLITS = 3
 # The most reviews Google serves a page.
 REVIEWS_PAGE_SIZE = 60
 REVIEWS_NEWEST_FIRST = 2
+FEATURE_ID_PATTERN = re.compile(r"(0x[a-fA-F0-9]+:0x[a-fA-F0-9]+)")
 XSSI_PREFIX = ")]}'"
 USER_AGENT = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
@@ -73,13 +77,58 @@ class GoogleMapsClient:
         """The first `limit` places Google Maps lists for the query, in its order."""
         if not 1 <= limit <= SEARCH_PAGE_SIZE:
             raise ValueError(f"limit must be 1 to {SEARCH_PAGE_SIZE}, not {limit}")
+        return parse_search(self._search(query))[:limit]
+
+    def locate(self, query: str) -> MapsView:
+        """Where Google Maps puts a place such as "Amberley, Canterbury, NZ", at the zoom it frames it."""
+        data = self._search(query)
+        frame = _at(data, 1, 0)
+        if not (
+            isinstance(frame, list)
+            and len(frame) == 3
+            and all(isinstance(v, int | float) for v in frame)
+            and frame[0] > 0
+        ):
+            raise GoogleMapsFormatError("search answer has no map frame")
+        distance, lng, lat = frame
+        pin = _at(data, 0, 1, 0, 14, 9)
+        if _at(pin, 2) is not None and _at(pin, 3) is not None:
+            lat, lng = pin[2], pin[3]
+        return MapsView.framed(lat, lng, distance)
+
+    def search_area(self, query: str, area: MapsView) -> list[PlaceProfile]:
+        """Every place Google Maps lists for the query in the area, in 1 to 850 requests."""
+        found: dict[str, PlaceProfile] = {}
+        for place in self._search_window(query, area, depth=0):
+            found.setdefault(place.place_id, place)
+        return list(found.values())
+
+    def _search_window(self, query: str, window: MapsView, *, depth: int) -> Iterator[PlaceProfile]:
+        for page in range(WINDOW_PAGES):
+            places = parse_search(self._search(query, window, offset=page * SEARCH_PAGE_SIZE))
+            inside = [
+                p
+                for p in places
+                if p.lat is not None
+                and p.lng is not None
+                and window.contains(float(p.lat), float(p.lng))
+            ]
+            yield from inside
+            # Past the window's own places Google pads a page with ones further out.
+            if len(places) < SEARCH_PAGE_SIZE or len(inside) < len(places) / 2:
+                return
+        if depth < MAX_SPLITS:
+            for quarter in window.quarters():
+                yield from self._search_window(query, quarter, depth=depth + 1)
+
+    def _search(self, query: str, view: MapsView | None = None, *, offset: int = 0) -> Any:
         # In a pb field `*` escapes, so `!` and `*` in the query are written as their escapes.
-        escaped = query.replace("*", "*2A").replace("!", "*21")
-        data = self._get(
-            SEARCH_URL,
-            {"tbm": "map", "hl": self._language, "q": query, "pb": f"!1s{escaped}{SEARCH_FIELDS}"},
-        )
-        return parse_search(data)[:limit]
+        pb = "!1s" + query.replace("*", "*2A").replace("!", "*21")
+        if view:
+            pb += f"!4m12!1m3!1d{view.camera_distance}!2d{view.lng}!3d{view.lat}!2m3!1f0!2f0!3f0"
+            pb += f"!3m2!1i{WINDOW_WIDTH}!2i{WINDOW_HEIGHT}!4f13.1"
+        pb += f"!7i{SEARCH_PAGE_SIZE}" + (f"!8i{offset}" if offset else "") + SEARCH_FIELDS
+        return self._get(SEARCH_URL, {"tbm": "map", "hl": self._language, "q": query, "pb": pb})
 
     def reviews(
         self,
@@ -89,9 +138,10 @@ class GoogleMapsClient:
         max_reviews: int | None = None,
     ) -> list[MapsReview]:
         """A place's reviews newest first, up to the first one in `known_ids`."""
-        feature_id = place_feature_id(maps_url)
-        if not feature_id:
+        match = FEATURE_ID_PATTERN.search(maps_url)
+        if not match:
             raise ValueError(f"no place feature id in {maps_url!r}")
+        feature_id = match.group(1).lower()
         reviews: list[MapsReview] = []
         token = None
         while max_reviews is None or len(reviews) < max_reviews:
@@ -169,7 +219,7 @@ def parse_reviews_page(data: Any) -> tuple[list[MapsReview], str | None]:
 
 
 def _place(place: list) -> PlaceProfile:
-    feature_id = place[10]
+    feature_id = place[10].lower()
     name = _at(place, 11) or ""
     rating = _at(place, 4, 7)
     lat, lng = _at(place, 9, 2), _at(place, 9, 3)
