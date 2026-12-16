@@ -11,7 +11,7 @@ A plain-HTTP client for Google Maps. No browser, no API key.
 
 * Install from PyPI: `gmbscraper>=0.5,<0.6`.
 * One entry point: `with google_maps_client() as maps:` yields a `GoogleMapsClient`; share one across threads.
-* `maps.locate("Amberley, Canterbury, NZ")` → `MapsView(lat, lng, zoom)` or `None`, the place's pin at the zoom Google frames it.
+* `maps.locate("Amberley, Canterbury, NZ")` → `MapsView(lat, lng, zoom)`, the place's pin at the zoom Google frames it.
 * `maps.search_area(query, area)` → `list[PlaceProfile]`, every place listed for the query inside the area, deduped. Put only what in the query ("plumber"), never where ("plumber Rosebery"): a place name makes Google rank the whole region.
 * `maps.search(query, limit=5)` → the top results, at most 20. Deciding which is a given business is the caller's job.
 * `maps.reviews(maps_url, known_ids=…, max_reviews=…)` → `list[MapsReview]`, newest first, up to the first known id.

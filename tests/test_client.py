@@ -62,7 +62,7 @@ def answers(*responses: httpx.Response | Exception):
 
 
 def test_search_reads_a_single_place_answer() -> None:
-    body = [["Acme 44 Beach Road", [[*[None] * 14, place(FEATURE_ID, "Acme")]]]]
+    body = [["Acme 44 Beach Road", [[*[None] * 14, place(FEATURE_ID.upper(), "Acme")]]]]
     [found] = client(lambda request: answer(body)).search("Acme 44 Beach Road")
     assert (found.name, found.category, found.phone) == (
         "Acme",
@@ -195,24 +195,31 @@ def list_answer(places: list) -> httpx.Response:
     return answer(body)
 
 
-def pb_value(request: httpx.Request, key: str) -> str:
+def pb_value(request: httpx.Request, key: str) -> str | None:
     pb = parse_qs(urlparse(str(request.url)).query)["pb"][0]
-    return pb.split(f"!{key}", 1)[1].split("!", 1)[0]
+    _, found, rest = pb.partition(f"!{key}")
+    return rest.split("!", 1)[0] if found else None
 
 
 def test_locate_reads_the_pin_and_framing() -> None:
     pin = [*[None] * 14, located_place("0x1:0x2", -43.1576, 172.7301)]
     body = [["Amberley", [pin]], [[46571.9, 172.747, -43.1518], [0, 0, 0], [1024, 768], 13.1]]
     view = client(lambda request: answer(body)).locate("Amberley, Canterbury, NZ")
-    assert view is not None
     assert (view.lat, view.lng, view.zoom) == (-43.1576, 172.7301, 13)
 
 
-def test_locate_without_a_framing_is_none() -> None:
-    assert client(lambda request: answer([["x", []]])).locate("Nowhere") is None
+@pytest.mark.parametrize("frame", [None, [0, 172.7, -43.1], ["x", 172.7, -43.1]])
+def test_locate_without_a_framing_is_a_format_change(frame) -> None:
+    with pytest.raises(GoogleMapsFormatError):
+        client(lambda request: answer([["x", []], [frame]])).locate("Nowhere")
 
 
-def test_search_area_keeps_places_inside_and_splits_once() -> None:
+def test_a_view_is_searched_at_the_camera_distance_google_frames_it_at() -> None:
+    view = MapsView(lat=-33.9, lng=151.2, zoom=13)
+    assert MapsView.framed(view.lat, view.lng, view.camera_distance) == view
+
+
+def test_search_area_keeps_places_inside_a_quiet_area_in_one_request() -> None:
     requests: list[httpx.Request] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -224,11 +231,9 @@ def test_search_area_keeps_places_inside_and_splits_once() -> None:
         return list_answer([here, shared, far])
 
     found = client(handler).search_area("plumber", MapsView(lat=-33.9, lng=151.2, zoom=13))
-    assert len(requests) == 5
-    assert all(pb_value(request, "8i") == "0" for request in requests)
-    ids = {p.place_id for p in found}
-    assert "0xf:0xf" not in ids
-    assert len(ids) == 6
+    assert len(requests) == 1
+    assert pb_value(requests[0], "8i") is None
+    assert {p.place_id for p in found} == {"0x1:0x1", "0xa:0xb"}
 
 
 def test_search_area_pages_a_full_window_up_to_the_page_cap() -> None:
@@ -237,13 +242,14 @@ def test_search_area_pages_a_full_window_up_to_the_page_cap() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         requests.append(request)
         lat, lng = float(pb_value(request, "3d")), float(pb_value(request, "2d"))
-        offset = int(pb_value(request, "8i"))
-        zoom_13 = len(requests) <= 10
-        count = 20 if zoom_13 else 3
+        offset = int(pb_value(request, "8i") or 0)
+        whole = int(pb_value(request, "1d") or 0) == area.camera_distance
+        count = 20 if whole else 3
         return list_answer(
             [located_place(f"0x{lat}{lng}{offset}{i}:0x1", lat, lng) for i in range(count)]
         )
 
-    client(handler).search_area("plumber", MapsView(lat=-33.9, lng=151.2, zoom=13))
-    assert [int(pb_value(r, "8i")) for r in requests[:10]] == list(range(0, 200, 20))
+    area = MapsView(lat=-33.9, lng=151.2, zoom=13)
+    client(handler).search_area("plumber", area)
+    assert [int(pb_value(r, "8i") or 0) for r in requests[:10]] == list(range(0, 200, 20))
     assert len(requests) == 10 + 4
