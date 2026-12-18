@@ -301,3 +301,10 @@ def test_the_client_keeps_no_cookies() -> None:
     with google_maps_client() as maps:
         maps._http.cookies.extract_cookies(response)
         assert not maps._http.cookies
+
+
+def test_a_view_holds_what_its_half_span_reaches() -> None:
+    view = MapsView(-33.87, 151.21, 12)
+    half_lat, half_lng = view.half_span
+    assert view.contains(view.lat + half_lat * 0.999, view.lng - half_lng * 0.999)
+    assert not view.contains(view.lat + half_lat * 1.001, view.lng)
