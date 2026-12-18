@@ -89,6 +89,14 @@ def test_search_reads_a_list_answer_in_order_up_to_the_limit() -> None:
     assert [p.name for p in found] == ["Place 0", "Place 1", "Place 2"]
 
 
+def test_search_reads_a_place_name_answer() -> None:
+    query = "North Yorkshire Council Bainbridge, Leyburn, DL8 3HF"
+    body: list = [[query, None], *[None] * 64]
+    body[64] = [[None, place("0x1:0x1", "Bainbridge")], [None, place("0x1:0x2", "Richmondshire")]]
+    found = client(lambda request: answer(body)).search(query)
+    assert [p.name for p in found] == ["Bainbridge", "Richmondshire"]
+
+
 def test_search_escapes_the_query_inside_its_field_mask() -> None:
     seen = {}
 
@@ -143,8 +151,9 @@ def test_a_refused_request_is_blocked() -> None:
 def test_an_unknown_answer_is_a_format_change() -> None:
     with pytest.raises(GoogleMapsFormatError):
         client(lambda request: httpx.Response(200, text="<html>")).search("x")
-    with pytest.raises(GoogleMapsFormatError):
-        client(lambda request: answer([None])).search("x")
+    for body in ([None], [["x", None]], [["x", {}]]):
+        with pytest.raises(GoogleMapsFormatError):
+            client(lambda request, body=body: answer(body)).search("x")
     with pytest.raises(GoogleMapsFormatError):
         client(lambda request: answer([None, []])).reviews(MAPS_URL)
     row = review("r1", 1740968132601)

@@ -198,10 +198,10 @@ def google_maps_client(
 
 def parse_search(data: Any) -> list[PlaceProfile]:
     entries = _at(data, 0, 1)
-    if not isinstance(entries, list):
+    if not (isinstance(entries, list) or (entries is None and isinstance(_at(data, 64), list))):
         raise GoogleMapsFormatError("search answer has no result entries")
-    # A query naming one business answers with that place; any other with a list of them.
-    places = [_at(item, 14) for item in entries]
+    # One business answers in data[0][1], a list in data[64]; a place name leaves data[0][1] null.
+    places = [_at(item, 14) for item in entries or []]
     places += [_at(item, 1) for item in _at(data, 64) or []]
     found: dict[str, PlaceProfile] = {}
     for place in places:
