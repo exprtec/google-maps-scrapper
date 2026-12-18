@@ -89,6 +89,19 @@ def test_search_reads_a_list_answer_in_order_up_to_the_limit() -> None:
     assert [p.name for p in found] == ["Place 0", "Place 1", "Place 2"]
 
 
+def test_search_reads_a_list_answer_without_entries() -> None:
+    body: list = [
+        ["North Yorkshire Council Bainbridge, Leyburn, DL8 3HF", None, None, 1],
+        *[None] * 64,
+    ]
+    body[64] = [
+        [None, place("0x1:0x1", "Bainbridge")],
+        [None, place("0x1:0x2", "Richmondshire District Council")],
+    ]
+    found = client(lambda request: answer(body)).search(body[0][0])
+    assert [p.name for p in found] == ["Bainbridge", "Richmondshire District Council"]
+
+
 def test_search_escapes_the_query_inside_its_field_mask() -> None:
     seen = {}
 

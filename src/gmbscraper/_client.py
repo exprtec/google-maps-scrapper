@@ -197,11 +197,12 @@ def google_maps_client(
 
 
 def parse_search(data: Any) -> list[PlaceProfile]:
-    entries = _at(data, 0, 1)
-    if not isinstance(entries, list):
-        raise GoogleMapsFormatError("search answer has no result entries")
-    # A query naming one business answers with that place; any other with a list of them.
-    places = [_at(item, 14) for item in entries]
+    head = _at(data, 0)
+    entries = _at(head, 1)
+    if not isinstance(head, list) or not isinstance(entries, list | None):
+        raise GoogleMapsFormatError("search answer has no query block")
+    # One business answers with its place, others with a list; a place name lists in data[64] only.
+    places = [_at(item, 14) for item in entries or []]
     places += [_at(item, 1) for item in _at(data, 64) or []]
     found: dict[str, PlaceProfile] = {}
     for place in places:
