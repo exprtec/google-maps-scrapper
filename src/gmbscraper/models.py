@@ -55,11 +55,11 @@ class MapsView:
         return round(self._height * 2**CAMERA_ZOOM_OFFSET)
 
     def contains(self, lat: float, lng: float) -> bool:
-        half_lat, half_lng = self._half_span
+        half_lat, half_lng = self.half_span
         return abs(lat - self.lat) <= half_lat and abs(lng - self.lng) <= half_lng
 
     def quarters(self) -> list[MapsView]:
-        half_lat, half_lng = self._half_span
+        half_lat, half_lng = self.half_span
         return [
             MapsView(self.lat + dy * half_lat / 2, self.lng + dx * half_lng / 2, self.zoom + 1)
             for dy in (-1, 1)
@@ -67,7 +67,8 @@ class MapsView:
         ]
 
     @property
-    def _half_span(self) -> tuple[float, float]:
+    def half_span(self) -> tuple[float, float]:
+        """Degrees of latitude and longitude from the view's centre to its edges."""
         width = self._height * WINDOW_WIDTH / WINDOW_HEIGHT
         return self._height / 110_574 / 2, width / (111_320 * math.cos(math.radians(self.lat))) / 2
 
